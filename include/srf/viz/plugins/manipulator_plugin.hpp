@@ -7,9 +7,9 @@
 #include <memory>
 #include <string>
 
-#include "krosc/action.hpp"
-#include "krosc/msgs/moveit_msgs.hpp"
-#include "krosc/viz/viz_plugin.hpp"
+#include "srf/action.hpp"
+#include "srf/msgs/moveit_msgs.hpp"
+#include "srf/viz/viz_plugin.hpp"
 
 class QComboBox;
 class QDockWidget;
@@ -18,7 +18,7 @@ class QPushButton;
 class QSlider;
 class QTimer;
 
-namespace krosc::viz {
+namespace srf::viz {
 
 // 매니퓰레이터 수동 제어 플러그인: 관절 슬라이더, 그리퍼, Torque/STOW/HOME/E-STOP/Reset.
 // arm_joint_command는 control forward_command_controller가 활성일 때 하드웨어로 간다.
@@ -57,13 +57,13 @@ class ManipulatorPlugin final : public QObject, public VizPlugin {
   QLabel* speed_label_ = nullptr;
   QTimer* send_timer_ = nullptr;
   QTimer* refresh_timer_ = nullptr;
-  using MoveClient = krosc::ActionClient<krosc::msgs::moveit::MoveGroupGoal,
-                                         krosc::msgs::moveit::MoveGroupFeedback,
-                                         krosc::msgs::moveit::MoveGroupResult>;
+  using MoveClient = srf::ActionClient<srf::msgs::moveit::MoveGroupGoal,
+                                         srf::msgs::moveit::MoveGroupFeedback,
+                                         srf::msgs::moveit::MoveGroupResult>;
   std::unique_ptr<MoveClient> move_client_;
-  std::shared_ptr<krosc::ClientGoalHandle<krosc::msgs::moveit::MoveGroupGoal,
-                                          krosc::msgs::moveit::MoveGroupFeedback,
-                                          krosc::msgs::moveit::MoveGroupResult>> move_handle_;
+  std::shared_ptr<srf::ClientGoalHandle<srf::msgs::moveit::MoveGroupGoal,
+                                          srf::msgs::moveit::MoveGroupFeedback,
+                                          srf::msgs::moveit::MoveGroupResult>> move_handle_;
   bool manual_mode_ = false;
   std::array<double, 5> target_{};
   std::array<double, 5> output_{};
@@ -75,4 +75,4 @@ class ManipulatorPlugin final : public QObject, public VizPlugin {
   bool active_ = false;
 };
 
-}  // namespace krosc::viz
+}  // namespace srf::viz

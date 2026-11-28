@@ -4,7 +4,7 @@
 
 #include <string>
 
-#include "krosc/viz/viz_plugin.hpp"
+#include "srf/viz/viz_plugin.hpp"
 
 class QComboBox;
 class QDockWidget;
@@ -13,7 +13,7 @@ class QLineEdit;
 class QPushButton;
 class QTimer;
 
-namespace krosc::viz {
+namespace srf::viz {
 
 // SLAM / 지도 플러그인: start/stop mapping, map 목록 로드/저장/삭제, collision 토글.
 // 코어 VizWindow는 이 패널을 모른다.
@@ -47,4 +47,4 @@ class SlamPlugin final : public QObject, public VizPlugin {
   bool active_ = false;
 };
 
-}  // namespace krosc::viz
+}  // namespace srf::viz

@@ -2,9 +2,9 @@
 
 #include <string>
 
-#include "krosc/viz/viz.hpp"
+#include "srf/viz/viz.hpp"
 
-namespace krosc::viz {
+namespace srf::viz {
 
 // 앱별 기본값. 인자 파싱은 공용으로 하고, 앱은 자기 기본값만 넘긴다.
 struct VizCliDefaults {
@@ -19,4 +19,4 @@ struct VizCliDefaults {
 bool parse_viz_options(int argc, char** argv, const VizCliDefaults& defaults, VizOptions& options,
                        bool& help, std::string& error);
 
-}  // namespace krosc::viz
+}  // namespace srf::viz

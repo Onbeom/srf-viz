@@ -9,16 +9,16 @@
 #include <string>
 #include <vector>
 
-#include "krosc/action.hpp"
-#include "krosc/context.hpp"
-#include "krosc/msgs.hpp"
-#include "krosc/msgs/nav2_msgs.hpp"
-#include "krosc/node.hpp"
-#include "krosc/qos.hpp"
-#include "krosc/tf/tf.hpp"
-#include "krosc/tf/tf_ros.hpp"
+#include "srf/action.hpp"
+#include "srf/context.hpp"
+#include "srf/msgs.hpp"
+#include "srf/msgs/nav2_msgs.hpp"
+#include "srf/node.hpp"
+#include "srf/qos.hpp"
+#include "srf/tf/tf.hpp"
+#include "srf/tf/tf_ros.hpp"
 
-namespace krosc::viz {
+namespace srf::viz {
 
 // viz가 구독하는 최신 값과 토픽 통계. 구독 콜백(시뮬레이션/실행 스레드)과 화면(Qt 스레드)이
 // 락 안에서 shared_ptr만 맞바꾸므로 그리는 쪽은 복사 없이 읽는다.
@@ -192,4 +192,4 @@ class VizModel {
   std::string fixed_frame_ = "map";
 };
 
-}  // namespace krosc::viz
+}  // namespace srf::viz

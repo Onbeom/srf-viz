@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "krosc/context.hpp"
-#include "krosc/viz/scene_view.hpp"
-#include "krosc/viz/viz_model.hpp"
-#include "krosc/viz/viz_plugin.hpp"
+#include "srf/context.hpp"
+#include "srf/viz/scene_view.hpp"
+#include "srf/viz/viz_model.hpp"
+#include "srf/viz/viz_plugin.hpp"
 
 class QCheckBox;
 class QComboBox;
@@ -20,7 +20,7 @@ class QTableWidget;
 class QTabWidget;
 class QTimer;
 
-namespace krosc::viz {
+namespace srf::viz {
 
 class MapView2D;
 
@@ -71,4 +71,4 @@ class VizWindow : public QMainWindow, public VizHost {
   QTimer* refresh_timer_ = nullptr;
 };
 
-}  // namespace krosc::viz
+}  // namespace srf::viz

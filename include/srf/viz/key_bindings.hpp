@@ -3,7 +3,7 @@
 #include <QKeyEvent>
 #include <QString>
 
-namespace krosc::viz {
+namespace srf::viz {
 
 // 한글 두벌식 레이아웃에서도 W/A/S/D/Q/Z/F/C가 같은 물리키로 동작하게 한다.
 // QKeyEvent::key()가 Qt::Key_unknown이거나 자모(U+314x)로 들어와도 text()를 QWERTY로 되돌린다.
@@ -155,4 +155,4 @@ inline int physical_key(const QKeyEvent* event) {
   return event->nativeScanCode() != 0 ? static_cast<int>(event->nativeScanCode()) : event->key();
 }
 
-}  // namespace krosc::viz
+}  // namespace srf::viz

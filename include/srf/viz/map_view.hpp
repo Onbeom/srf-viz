@@ -12,11 +12,11 @@
 #include <utility>
 #include <vector>
 
-#include "krosc/viz/viz_model.hpp"
+#include "srf/viz/viz_model.hpp"
 
 class QPushButton;
 
-namespace krosc::viz {
+namespace srf::viz {
 
 // RViz의 Map display처럼 OccupancyGrid를 위에서 본 2D 이미지로 그린다.
 // 흰색=빈 곳, 검정=벽, 회색=모름. 로봇/스캔/경로를 겹쳐 그린다.
@@ -93,4 +93,4 @@ class MapView2D final : public QWidget {
   QPushButton* fit_button_ = nullptr;
 };
 
-}  // namespace krosc::viz
+}  // namespace srf::viz

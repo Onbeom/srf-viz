@@ -8,9 +8,9 @@
 #include <tuple>
 #include <vector>
 
-#include "krosc/msgs.hpp"
-#include "krosc/topic.hpp"
-#include "krosc/viz/viz_plugin.hpp"
+#include "srf/msgs.hpp"
+#include "srf/topic.hpp"
+#include "srf/viz/viz_plugin.hpp"
 
 class QDockWidget;
 class QDoubleSpinBox;
@@ -18,7 +18,7 @@ class QLabel;
 class QPushButton;
 class QTimer;
 
-namespace krosc::viz {
+namespace srf::viz {
 
 // 주행 목표 플러그인: 2D Pose Estimate, 2D Goal Pose, Multi Goal, Preview/Cancel.
 // 위치는 ROS 2 표준 initialpose 토픽, 주행/미리보기/취소는 nav2 표준 액션으로 보낸다.
@@ -77,7 +77,7 @@ class NavigationPlugin final : public QObject, public VizPlugin {
   mutable std::mutex costmap_mutex_;
   std::string costmap_state_;
   bool costmap_dirty_ = false;
-  krosc::Subscription<krosc::msgs::String> costmap_subscription_;
+  srf::Subscription<srf::msgs::String> costmap_subscription_;
 };
 
-}  // namespace krosc::viz
+}  // namespace srf::viz

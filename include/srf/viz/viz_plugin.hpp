@@ -14,7 +14,7 @@ class QDockWidget;
 class QMainWindow;
 class QWidget;
 
-namespace krosc::viz {
+namespace srf::viz {
 
 class MapView2D;
 class SceneView;
@@ -89,4 +89,4 @@ class VizPluginRegistry {
   std::map<std::string, VizPluginFactory> factories_;
 };
 
-}  // namespace krosc::viz
+}  // namespace srf::viz

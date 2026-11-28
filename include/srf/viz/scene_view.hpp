@@ -19,9 +19,9 @@
 #include <string>
 #include <vector>
 
-#include "krosc/msgs.hpp"
-#include "krosc/urdf.hpp"
-#include "krosc/viz/viz_model.hpp"
+#include "srf/msgs.hpp"
+#include "srf/urdf.hpp"
+#include "srf/viz/viz_model.hpp"
 
 class QFocusEvent;
 class QKeyEvent;
@@ -31,7 +31,7 @@ class QResizeEvent;
 class QToolBar;
 class QWheelEvent;
 
-namespace krosc::viz {
+namespace srf::viz {
 
 // MoveIt-lite 미리보기. 좌표는 모두 base_link 기준이며, 그릴 때 fixed_frame으로 변환한다.
 struct ArmPreview {
@@ -188,4 +188,4 @@ class SceneView : public QWidget {
   QTimer* teleop_timer_ = nullptr;
 };
 
-}  // namespace krosc::viz
+}  // namespace srf::viz
