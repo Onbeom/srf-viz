@@ -191,6 +191,34 @@ export function init(host, entry) {
 
 The browser fetches `/plugins.json`, `import()`s each `module` and calls `init(host, entry)`. `/plugins.json` lists only what the gateway main put into the registry.
 
+### The C++ side — `VizWebPlugin`
+
+Each web plugin is also a C++ class, the same shape as the Qt (`srf::viz::VizPlugin`) and terminal (`srf::viz_tui::TuiPlugin`) plugins. `VizWeb::initialize()` creates every registered plugin and calls its `configure(VizWebHost&)` before it starts serving, so the plugin's topics, RPCs and files are in place for the first browser:
+
+| `VizWebHost` | What it does |
+|---|---|
+| `add_topic(TopicSpec)` | Forward a topic to the browser (merged into `VizWebOptions::forward_topics`; same name → replaced) |
+| `rpc()` | The `WebRpc` — add handlers for this plugin's browser calls |
+| `add_www(folder)` | Serve a static folder. Lookup order: `overlay_root` (the app's www) → plugin folders (in the order added) → core www |
+| `context()` | The gateway's `srf::Context` |
+
+```cpp
+#include "srf/viz_web/viz_web_plugins.hpp"
+
+class BatteryWebPlugin final : public srf::viz_web::VizWebPlugin {
+ public:
+  BatteryWebPlugin() : VizWebPlugin({"battery", "Battery", "/plugins/battery.js"}) {}
+  void configure(srf::viz_web::VizWebHost& host) override {
+    host.add_www(BATTERY_WWW_DIR);  // holds plugins/battery.js
+    host.add_topic({"battery_status", srf::net::Kind::String, srf::QOS_LATCHED});
+  }
+};
+
+registry.add("battery", [] { return std::make_unique<BatteryWebPlugin>(); });
+```
+
+A plugin that only needs its JS (no topics, RPCs or folder of its own) is registered with the one-line helper `registry.add("battery", "Battery", "/plugins/battery.js")`; the core plugins are registered that way. Registration order is the tab order; adding an id again replaces it in place. A library can ship a plugin this way — e.g. the hardware drivers [realsense-srf](https://github.com/dooboostore-robotics/realsense-srf), [lds03-srf](https://github.com/dooboostore-robotics/lds03-srf) and [opencr-srf](https://github.com/dooboostore-robotics/opencr-srf) each carry a `viz/web` plugin whose `configure()` adds the driver's own `www` folder.
+
 ### host API
 
 | Function | What it does |
@@ -233,7 +261,7 @@ int main(int argc, char** argv) {
   std::string error;
   if (!srf::viz_web::parse_viz_web_options(argc, argv, options, help, error)) return 1;
   if (help) return 0;
-  options.overlay_root = MY_WWW_DIR;     // look in my www before the core www (same path → my file wins)
+  options.overlay_root = MY_WWW_DIR;     // look in my www first (before plugin folders and the core www)
   options.forward_topics.push_back({"battery_status", srf::net::Kind::String, srf::QOS_LATCHED});
 
   srf::viz_web::VizWebPluginRegistry registry;

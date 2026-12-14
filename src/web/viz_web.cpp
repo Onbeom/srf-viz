@@ -84,12 +84,25 @@ bool VizWeb::initialize(std::string& error) {
     error = "Context가 없다";
     return false;
   }
+  // 플러그인을 만들고 configure() — 토픽·RPC·www 폴더가 서비스 시작 전에 자리 잡는다.
+  plugins_.clear();
+  plugin_www_.clear();
+  for (const auto& id : registry_.ids()) {
+    auto plugin = registry_.create(id);
+    if (!plugin) {
+      continue;
+    }
+    plugin->configure(*this);
+    plugins_.push_back(std::move(plugin));
+  }
+  manifest_ = manifest_json(plugins_);
   link_ = std::make_unique<ContextLink>(*context_);
   rpc_->start();
   std::vector<std::string> roots;
   if (!options_.overlay_root.empty()) {
     roots.push_back(options_.overlay_root);
   }
+  roots.insert(roots.end(), plugin_www_.begin(), plugin_www_.end());
   roots.push_back(options_.www_root);
   server_ = std::make_unique<HttpServer>(
       options_.bind_address, options_.port, std::move(roots),
@@ -98,7 +111,7 @@ bool VizWeb::initialize(std::string& error) {
           (void)link_->send(frame);
         }
       },
-      [this] { return registry_.manifest_json(); },
+      [this] { return manifest_; },
       [this](const std::string& text, HttpServer::TextReply reply) {
         rpc_->handle(text, std::move(reply));
       });
@@ -161,6 +174,22 @@ bool VizWeb::initialize(std::string& error) {
   initialized_ = true;
   error.clear();
   return true;
+}
+
+void VizWeb::add_topic(const ContextLink::TopicSpec& topic) {
+  for (auto& existing : options_.forward_topics) {
+    if (existing.name == topic.name) {
+      existing = topic;
+      return;
+    }
+  }
+  options_.forward_topics.push_back(topic);
+}
+
+void VizWeb::add_www(const std::string& folder) {
+  if (std::find(plugin_www_.begin(), plugin_www_.end(), folder) == plugin_www_.end()) {
+    plugin_www_.push_back(folder);
+  }
 }
 
 void VizWeb::register_topic_rpc() {

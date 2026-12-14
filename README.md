@@ -31,7 +31,7 @@ Panels: [docs/qt-plugins.md](docs/qt-plugins.md).
 
 ![Web viewer: map/scan/plugin panels](docs/images/web.png)
 
-A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON RPC over WebSocket; every panel is a JS plugin (`www/plugins/*.js`). Details: [docs/web.md](docs/web.md).
+A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON RPC over WebSocket; every panel is a JS plugin (`www/plugins/*.js`) with a C++ side, `srf::viz_web::VizWebPlugin`, whose `configure()` adds the topics, RPCs and static folder the panel needs — the same shape as the Qt and terminal plugins. Details: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
 
 ## Terminal viewer (works over SSH)
 

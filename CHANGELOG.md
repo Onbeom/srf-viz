@@ -15,3 +15,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Terminal viewer (`srf::viz_tui`, `srf_viz_tui`, FTXUI): topics, teleop, log and resources plugins.
 - Hooks for project-specific viewer apps (`SRF_VIZ_WEB_PROJECT_DIR`, `SRF_VIZ_TUI_PROJECT_DIR`).
 - Tests for the terminal viewer plugins (`srf_viz_tui_tests`).
+- Web viewer plugins are C++ classes like the Qt and terminal ones: `IVizWebPlugin` / `VizWebPlugin` with `configure(VizWebHost&)` (`add_topic`, `rpc`, `add_www`, `context`), a factory registry (`VizWebPluginRegistry::add(id, factory)`; `add(name, title, module)` stays as the JS-only helper), and static files served from several folders (app overlay → plugin folders → core www). Tests: `srf_viz_web_tests`.

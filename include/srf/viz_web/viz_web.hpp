@@ -39,12 +39,13 @@ struct VizWebOptions {
 };
 
 // 웹 Viz 게이트웨이의 조립/수명주기. main.cpp는 인자만 파싱해서 이 클래스를 실행한다.
+// initialize()가 등록된 플러그인을 만들고 configure()를 부른 다음 (토픽·RPC·www 폴더) 서비스를 시작한다.
 // Context/PeerNetwork는 app main의 App이 소유하고, VizWeb은 ContextLink로 로컬 토픽을
 // 브라우저 프레임으로 중계한다.
-class VizWeb {
+class VizWeb final : private VizWebHost {
  public:
   VizWeb(VizWebOptions options, VizWebPluginRegistry registry, Context& context);
-  ~VizWeb();
+  ~VizWeb() override;
 
   VizWeb(const VizWeb&) = delete;
   VizWeb& operator=(const VizWeb&) = delete;
@@ -58,7 +59,7 @@ class VizWeb {
   [[nodiscard]] const VizWebOptions& options() const { return options_; }
   [[nodiscard]] const VizWebPluginRegistry& plugins() const { return registry_; }
   // 프로젝트 main이 MoveIt/RL 같은 추가 RPC를 등록할 수 있다.
-  [[nodiscard]] WebRpc& rpc() { return *rpc_; }
+  [[nodiscard]] WebRpc& rpc() override { return *rpc_; }
 
  private:
   struct TopicEntry {
@@ -66,6 +67,11 @@ class VizWeb {
     bool subscribed = false;
     std::string source = "core";
   };
+
+  // VizWebHost (플러그인 configure()용)
+  Context& context() override { return *context_; }
+  void add_topic(const ContextLink::TopicSpec& topic) override;
+  void add_www(const std::string& folder) override;
 
   void shutdown();
   void register_topic_rpc();
@@ -76,6 +82,9 @@ class VizWeb {
 
   VizWebOptions options_;
   VizWebPluginRegistry registry_;
+  std::vector<std::unique_ptr<IVizWebPlugin>> plugins_;  // rpc_보다 먼저 선언 — RPC 핸들러가 플러그인을 잡고 있을 수 있다
+  std::vector<std::string> plugin_www_;
+  std::string manifest_;
   Context* context_ = nullptr;
   std::unique_ptr<ContextLink> link_;
   std::unique_ptr<HttpServer> server_;

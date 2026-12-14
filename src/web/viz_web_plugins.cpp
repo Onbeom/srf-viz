@@ -4,14 +4,14 @@
 
 namespace srf::viz_web {
 
-
-std::string VizWebPluginRegistry::manifest_json() const {
+std::string manifest_json(const std::vector<std::unique_ptr<IVizWebPlugin>>& plugins) {
   Json list = Json::array();
-  for (const auto& plugin : plugins_) {
+  for (const auto& plugin : plugins) {
+    const VizWebPluginInfo info = plugin->info();
     Json entry = Json::object();
-    entry["name"] = plugin.name;
-    entry["title"] = plugin.title;
-    entry["module"] = plugin.module;
+    entry["name"] = info.name;
+    entry["title"] = info.title;
+    entry["module"] = info.module;
     list.push(std::move(entry));
   }
   return list.dump();

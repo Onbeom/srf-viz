@@ -124,6 +124,12 @@ if(SRF_BUILD_VIZ_WEB)
   target_compile_options(srf_viz_web PRIVATE -Wall -Wextra -Wpedantic)
   set_target_properties(srf_viz_web PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/web")
 
+  if(SRF_BUILD_TESTS)
+    add_executable(srf_viz_web_tests tests/test_web.cpp)
+    target_link_libraries(srf_viz_web_tests PRIVATE srf::viz_web)
+    add_test(NAME srf_viz_web_tests COMMAND srf_viz_web_tests)
+  endif()
+
   # Project web viewer app (e.g. recycling-ws/viz/web): the project brings its own main and JS.
   set(SRF_VIZ_WEB_PROJECT_DIR "" CACHE PATH "Optional project-specific web viewer plugin/app directory")
   if(SRF_VIZ_WEB_PROJECT_DIR)
