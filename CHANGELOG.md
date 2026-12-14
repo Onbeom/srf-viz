@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- One-step build: srf-engine is fetched from GitHub when it is not next to the repo (`SRF_ENGINE_GIT_TAG`, default `main`); README quick start in one command line.
+
 ### Added
 
 - Viewers split out of the srf repository as their own repository; they build against srf-engine found next to srf-viz or through `-DSRF_ENGINE_DIR`.

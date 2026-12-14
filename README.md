@@ -43,12 +43,12 @@ Every tab is a plugin: `topics` (topic list → rate, size and content of the se
 
 ## Build on its own
 
-srf-viz needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine) checked out next to it (or `-DSRF_ENGINE_DIR=/path/to/srf-engine`).
+One command line — srf-engine is taken from a checkout next to this repo (`-DSRF_ENGINE_DIR=…`) or, when there is none, fetched from GitHub on the first configure (`-DSRF_ENGINE_GIT_TAG=main`). FTXUI (terminal viewer) is fetched too; Qt6 is optional (the Qt viewer is skipped without it).
 
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build -j
-ctest --test-dir build --output-on-failure
+brew install qt            # macOS — or: sudo apt install qt6-base-dev   (optional, for the Qt viewer)
+git clone https://github.com/dooboostore-robotics/srf-viz.git && cd srf-viz
+cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j && ctest --test-dir build --output-on-failure
 ```
 
 | Option | Default | Builds |

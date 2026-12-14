@@ -11,14 +11,18 @@ endif()
 
 # srf engine: from the parent project, or a srf-engine checkout (default: next to srf-viz).
 if(NOT TARGET srf::core)
-  set(SRF_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../srf-engine" CACHE PATH "srf-engine checkout")
-  if(NOT EXISTS "${SRF_ENGINE_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR "srf-viz needs srf-engine: clone https://github.com/dooboostore-robotics/srf-engine next to srf-viz, or pass -DSRF_ENGINE_DIR=/path/to/srf-engine")
-  endif()
+  set(SRF_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../srf-engine" CACHE PATH "srf-engine checkout (fetched from GitHub when missing)")
+  set(SRF_ENGINE_GIT_TAG "main" CACHE STRING "srf-engine branch or tag to fetch when there is no checkout")
   set(_srf_viz_tests ${SRF_BUILD_TESTS})
   set(SRF_BUILD_TESTS OFF)  # the engine's own tests belong to srf-engine
   set(SRF_BUILD_BENCH OFF)
-  add_subdirectory(${SRF_ENGINE_DIR} srf_engine)
+  if(EXISTS "${SRF_ENGINE_DIR}/CMakeLists.txt")
+    add_subdirectory(${SRF_ENGINE_DIR} srf_engine)
+  else()  # not next to this repo: fetch it once on the first configure
+    include(FetchContent)
+    FetchContent_Declare(srf_engine GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-engine.git GIT_TAG ${SRF_ENGINE_GIT_TAG} GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(srf_engine)
+  endif()
   set(SRF_BUILD_TESTS ${_srf_viz_tests})
 endif()
 
