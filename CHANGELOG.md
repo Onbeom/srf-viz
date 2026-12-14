@@ -1,0 +1,17 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). No version has been released yet.
+
+## [Unreleased]
+
+### Added
+
+- Viewers split out of the srf repository as their own repository; they build against srf-engine found next to srf-viz or through `-DSRF_ENGINE_DIR`.
+- Qt viewer (`srf::viz`, Qt 6): 3D scene and 2D map views with plugins for teleop, navigation, SLAM, manipulator and resources.
+- Web viewer (`srf::viz_web`, `srf_viz_web`): HTTP/WebSocket gateway to a running robot with browser panels for navigation, SLAM, map editing, markers, scheduler, diagnostics, resources (including a web terminal) and teleop.
+- Terminal viewer (`srf::viz_tui`, `srf_viz_tui`, FTXUI): topics, teleop, log and resources plugins.
+- Hooks for project-specific viewer apps (`SRF_VIZ_WEB_PROJECT_DIR`, `SRF_VIZ_TUI_PROJECT_DIR`).
+- Tests for the terminal viewer plugins (`srf_viz_tui_tests`).
