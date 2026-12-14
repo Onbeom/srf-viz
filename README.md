@@ -4,6 +4,121 @@ Three viewers for [SRF](https://github.com/dooboostore-robotics/srf#readme) robo
 
 ![Simulator (left, ground truth) and Qt viewer (right, topics published by the robot)](docs/images/vnc.png)
 
+## Getting started
+
+Copy the blocks in order. Each one was run as written on macOS and on clean Ubuntu 24.04 and 26.04 machines.
+
+### 1. Prerequisites
+
+CMake 3.25 or newer, a C++20 compiler, git and zlib (for srf-engine). The web and terminal viewers need nothing else; the Qt viewer needs Qt 6.4 or newer and is skipped without it.
+
+**macOS** — the Xcode Command Line Tools (compiler, git, zlib) and [Homebrew](https://brew.sh):
+
+```bash
+xcode-select --install
+brew install cmake
+brew install qt        # optional: the Qt viewer
+```
+
+**Ubuntu 24.04 / 26.04**:
+
+```bash
+sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev
+sudo apt install -y qt6-base-dev        # optional: the Qt viewer
+```
+
+Tested with Apple Clang 21 (Xcode 27) + CMake 3.28 on macOS, GCC 13 + CMake 3.28 (Ubuntu 24.04) and GCC 15 + CMake 4.2 (Ubuntu 26.04); Qt 6.9 (Homebrew), 6.4 (Ubuntu 24.04) and 6.10 (Ubuntu 26.04).
+
+### 2. Get the source
+
+```bash
+git clone https://github.com/dooboostore-robotics/srf-viz.git && cd srf-viz
+```
+
+### 3. Configure
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
+
+srf-viz needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine): a checkout next to this repo (`../srf-engine`, or `-DSRF_ENGINE_DIR=/path`) is used, otherwise the first configure downloads it from GitHub (`-DSRF_ENGINE_GIT_TAG=main`). [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 6 for the terminal viewer is downloaded too unless it is installed, so the first configure needs network access. Without Qt it prints `srf-viz: Qt6 not found — skipping the Qt viewer` and builds the rest. For faster builds add `-G Ninja` (`brew install ninja` / `sudo apt install ninja-build`).
+
+| Option | Default | Builds |
+|---|---|---|
+| `SRF_BUILD_VIZ` | ON | Qt viewer → `build/qt/srf_viz_app` (skipped with a message if Qt6 is not found) |
+| `SRF_BUILD_VIZ_WEB` | ON | Web viewer → `build/web/srf_viz_web` |
+| `SRF_BUILD_VIZ_TUI` | ON | Terminal viewer → `build/tui/srf_viz_tui` |
+
+### 4. Build
+
+```bash
+cmake --build build -j
+```
+
+### 5. Test
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+You should see `100% tests passed, 0 tests failed out of 2` (`srf_viz_web_tests`: HTTP, WebSocket, JSON RPC; `srf_viz_tui_tests`: the terminal tabs).
+
+### 6. Try it
+
+```bash
+./build/web/srf_viz_web --port 8080
+```
+
+Open <http://localhost:8080/> in a browser: the viewer page loads with its panels and an empty grid — nothing is attached yet. Stop it with Ctrl-C. To watch a robot, start one that listens for peers and point the viewer at it with `--robot HOST:PORT` — for example the [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator#getting-started) demo:
+
+```
+./build/srf_simulator --server 9000                             # in srf-simulator
+./build/web/srf_viz_web --robot 127.0.0.1:9000 --port 8080      # here
+```
+
+The terminal viewer attaches the same way (`./build/tui/srf_viz_tui --robot 127.0.0.1:9000`, `q` quits), and so does the Qt viewer if it was built (`./build/qt/srf_viz_app --server 127.0.0.1:9000`).
+
+### 7. Use it in your project
+
+Projects build their own viewer app — a `main` plus their own panels — inside the srf-viz build (see [Project plugins](#project-plugins)). With CMake's FetchContent, linking the web viewer library into your own gateway:
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(my_viewer LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+
+include(FetchContent)
+set(SRF_BUILD_VIZ_TUI OFF)   # only what you use: web here
+FetchContent_Declare(srf_viz GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-viz.git GIT_TAG main GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(srf_viz)
+
+add_executable(my_viewer main.cpp)              # e.g. a copy of apps/web/main.cpp
+target_link_libraries(my_viewer PRIVATE srf::viz_web)
+```
+
+Or as git submodules under `libs/` (what [srf-examples](https://github.com/dooboostore-robotics/srf-examples) does), engine first:
+
+```bash
+git submodule add https://github.com/dooboostore-robotics/srf-engine.git libs/srf-engine
+git submodule add https://github.com/dooboostore-robotics/srf-viz.git libs/srf-viz
+```
+
+```cmake
+add_subdirectory(libs/srf-engine)
+add_subdirectory(libs/srf-viz)
+target_link_libraries(my_viewer PRIVATE srf::viz_web)   # srf::viz + srf::viz_plugins (Qt) · srf::viz_tui + srf::viz_tui_plugins (terminal)
+```
+
+`GIT_TAG main` follows the latest commit; pin a commit hash for reproducible builds.
+
+### 8. Troubleshooting
+
+- **`srf-viz: Qt6 not found — skipping the Qt viewer`** — install Qt (`brew install qt` / `sudo apt install qt6-base-dev`) and configure again. With a CMake that is not from Homebrew, point it at Qt: `-DCMAKE_PREFIX_PATH="$(brew --prefix qt)"`.
+- **The first configure hangs or fails at `srf_engine` or `ftxui`** — it is cloning them from GitHub. Check the network/proxy, or put a srf-engine checkout next to this repo (`git clone https://github.com/dooboostore-robotics/srf-engine.git ../srf-engine`).
+- **It exits with `web: bind 실패` (bind failed)** — port 8080 is taken; use `--port 8081`.
+- **The page loads but stays empty with `--robot`** — the robot is not listening at that address (it needs a server port, e.g. the simulator's `--server 9000`), or it uses a token (`--token`).
+- **`CMake 3.25 or higher is required`** — install a newer CMake from [Kitware's APT repository](https://apt.kitware.com/) or with `pip install cmake`.
+
 ## Qt viewer
 
 Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, plugin panels (`teleop`, `resources`; `slam` and `navigation` from [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins), `manipulator` from [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin)), remote mode.
@@ -40,24 +155,6 @@ A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON
 ```
 
 Every tab is a plugin: `topics` (topic list → rate, size and content of the selected topic), `teleop` (drive with w/a/s/d), `log` (rosout, filter with d/i/w/e). It is drawn with [FTXUI](https://github.com/ArthurSonzogni/FTXUI); if FTXUI 6+ is not installed, it is fetched at build time. To write a plugin, see [docs/tui.md](docs/tui.md).
-
-## Build on its own
-
-One command line — srf-engine is taken from a checkout next to this repo (`-DSRF_ENGINE_DIR=…`) or, when there is none, fetched from GitHub on the first configure (`-DSRF_ENGINE_GIT_TAG=main`). FTXUI (terminal viewer) is fetched too; Qt6 is optional (the Qt viewer is skipped without it).
-
-```bash
-brew install qt            # macOS — or: sudo apt install qt6-base-dev   (optional, for the Qt viewer)
-git clone https://github.com/dooboostore-robotics/srf-viz.git && cd srf-viz
-cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j && ctest --test-dir build --output-on-failure
-```
-
-| Option | Default | Builds |
-|---|---|---|
-| `SRF_BUILD_VIZ` | ON | Qt viewer → `build/qt/srf_viz_app` (skipped with a message if Qt6 is not found) |
-| `SRF_BUILD_VIZ_WEB` | ON | Web viewer → `build/web/srf_viz_web` |
-| `SRF_BUILD_VIZ_TUI` | ON | Terminal viewer → `build/tui/srf_viz_tui` |
-
-Inside srf's whole-stack workspace build (srf-viz next to srf), the same binaries land under `build/viz/` — e.g. `build/viz/web/srf_viz_web`. The simulator in the web example above comes from [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator#readme).
 
 ## Project plugins
 
