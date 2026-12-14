@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 
-#include "srf/context.hpp"
-#include "srf/viz/scene_view.hpp"
-#include "srf/viz/viz_model.hpp"
-#include "srf/viz/viz_plugin.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_viz/qt/scene_view.hpp"
+#include "srf_viz/qt/viz_model.hpp"
+#include "srf_viz/qt/viz_plugin.hpp"
 
 class QCheckBox;
 class QComboBox;
@@ -20,7 +20,7 @@ class QTableWidget;
 class QTabWidget;
 class QTimer;
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 class MapView2D;
 
@@ -30,7 +30,7 @@ class VizWindow : public QMainWindow, public VizHost {
   Q_OBJECT
 
  public:
-  explicit VizWindow(Context& context, QWidget* parent = nullptr);
+  explicit VizWindow(srf_engine::Context& context, QWidget* parent = nullptr);
   ~VizWindow() override;
 
   [[nodiscard]] VizModel& model() override { return model_; }
@@ -71,4 +71,4 @@ class VizWindow : public QMainWindow, public VizHost {
   QTimer* refresh_timer_ = nullptr;
 };
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

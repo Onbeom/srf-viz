@@ -7,11 +7,11 @@
 #include <deque>
 #include <mutex>
 
-#include "srf/context.hpp"
-#include "srf/net/topic_codec.hpp"
-#include "srf/viz_tui/plugins.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_engine/net/topic_codec.hpp"
+#include "srf_viz/tui/plugins.hpp"
 
-namespace srf::viz_tui {
+namespace srf_viz::tui {
 
 namespace {
 
@@ -104,7 +104,7 @@ class TopicsTab final : public ftxui::ComponentBase {
     stop();
     watching_ = topic;
     watch_ = std::make_shared<Watch>();
-    codec_ = topic.empty() ? nullptr : srf::net::find_topic_type(types_[topic]);
+    codec_ = topic.empty() ? nullptr : srf_engine::net::find_topic_type(types_[topic]);
     if (codec_ == nullptr) {
       return;
     }
@@ -123,7 +123,7 @@ class TopicsTab final : public ftxui::ComponentBase {
             return;
           }
           watch->sampled = now;
-          srf::net::RpcWriter writer;
+          srf_engine::net::RpcWriter writer;
           codec->encode(writer, message);
           watch->bytes = writer.data.size();
           watch->json.clear();
@@ -131,7 +131,7 @@ class TopicsTab final : public ftxui::ComponentBase {
             codec->to_json(watch->json, message);
           }
         },
-        QOS_DEFAULT);
+        srf_engine::QOS_DEFAULT);
   }
 
   ftxui::Element detail() {
@@ -175,9 +175,9 @@ class TopicsTab final : public ftxui::ComponentBase {
   std::map<std::string, std::string> types_;
   Clock::time_point requested_{};
   std::string watching_;
-  const srf::net::TopicType* codec_ = nullptr;
+  const srf_engine::net::TopicType* codec_ = nullptr;
   std::shared_ptr<Watch> watch_ = std::make_shared<Watch>();
-  std::shared_ptr<srf::detail::SubscriptionBase> subscription_;
+  std::shared_ptr<srf_engine::detail::SubscriptionBase> subscription_;
 };
 
 class TopicsPlugin final : public TuiPlugin {
@@ -270,4 +270,4 @@ std::vector<std::string> pretty_json(const std::string& json, std::size_t max_li
 
 std::unique_ptr<ITuiPlugin> make_topics_plugin() { return std::make_unique<TopicsPlugin>(); }
 
-}  // namespace srf::viz_tui
+}  // namespace srf_viz::tui

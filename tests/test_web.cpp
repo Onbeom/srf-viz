@@ -12,11 +12,11 @@
 #include <memory>
 #include <string>
 
-#include "srf/context.hpp"
-#include "srf/viz_web/viz_web.hpp"
-#include "srf/viz_web/viz_web_plugins.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_viz/web/viz_web.hpp"
+#include "srf_viz/web/viz_web_plugins.hpp"
 
-using namespace srf::viz_web;
+using namespace srf_viz::web;
 
 namespace {
 
@@ -47,7 +47,7 @@ class ProbePlugin final : public VizWebPlugin {
   void configure(VizWebHost& host) override {
     probe_->configured = true;
     host.add_www(probe_->folder);
-    host.add_topic({"probe/status", srf::net::Kind::String, srf::QOS_DEFAULT});
+    host.add_topic({"probe/status", srf_engine::net::Kind::String, srf_engine::QOS_DEFAULT});
   }
 
  private:
@@ -77,7 +77,7 @@ int main() {
   std::ofstream(folder / "plugins" / "probe.js") << "export function init() {} // probe";
   probe->folder = folder.string();
 
-  srf::Context context;
+  srf_engine::Context context;
   VizWebOptions options;
   options.bind_address = "127.0.0.1";
   options.port = 0;

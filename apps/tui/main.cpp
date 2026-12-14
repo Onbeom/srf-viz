@@ -7,15 +7,15 @@
 #include <fstream>
 #include <iostream>
 
-#include "srf/app.hpp"
-#include "srf/viz_tui/plugins.hpp"
-#include "srf/viz_tui/viz_tui.hpp"
+#include "srf_engine/app.hpp"
+#include "srf_viz/tui/plugins.hpp"
+#include "srf_viz/tui/viz_tui.hpp"
 
 int main(int argc, char** argv) {
-  srf::viz_tui::VizTuiOptions options;
+  srf_viz::tui::VizTuiOptions options;
   bool help = false;
   std::string error;
-  if (!srf::viz_tui::parse_viz_tui_options(argc, argv, options, help, error)) {
+  if (!srf_viz::tui::parse_viz_tui_options(argc, argv, options, help, error)) {
     std::fprintf(stderr, "[viz-tui] %s\n", error.c_str());
     return 1;
   }
@@ -23,10 +23,10 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  srf::viz_tui::TuiPluginRegistry registry;
-  srf::viz_tui::register_core_tui_plugins(registry);
+  srf_viz::tui::TuiPluginRegistry registry;
+  srf_viz::tui::register_core_tui_plugins(registry);
 
-  srf::net::PeerNetworkOptions network;
+  srf_engine::net::PeerNetworkOptions network;
   network.name = "srf_viz_tui";
   network.add_server(options.robot_host, options.robot_port);
   network.token = options.token;
@@ -41,8 +41,8 @@ int main(int argc, char** argv) {
   }
   int code = 0;
   {
-    srf::App app(nullptr, network);
-    code = srf::viz_tui::VizTui(std::move(options), std::move(registry), app.context()).run();
+    srf_engine::App app(nullptr, network);
+    code = srf_viz::tui::VizTui(std::move(options), std::move(registry), app.context()).run();
   }
   ::dup2(saved_stderr, STDERR_FILENO);
   if (code != 0) {  // 실패 이유(예: 없는 플러그인)는 파일에 갔으니 보여 준다

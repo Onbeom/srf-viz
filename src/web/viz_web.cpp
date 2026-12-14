@@ -1,4 +1,4 @@
-#include "srf/viz_web/viz_web.hpp"
+#include "srf_viz/web/viz_web.hpp"
 
 #include <algorithm>
 #include <csignal>
@@ -9,10 +9,10 @@
 #include <thread>
 #include <utility>
 
-#include "srf/net/net_protocol.hpp"
-#include "srf/viz_web/http_server.hpp"
+#include "srf_engine/net/net_protocol.hpp"
+#include "srf_viz/web/http_server.hpp"
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 namespace {
 
@@ -21,45 +21,45 @@ std::atomic<bool> g_stop{false};
 void stop_handler(int) { g_stop.store(true); }
 
 std::vector<ContextLink::TopicSpec> default_forward_topics() {
-  using net::Kind;
+  using srf_engine::net::Kind;
   std::vector<ContextLink::TopicSpec> topics{
-      {"tf", Kind::TF, QOS_TF},
-      {"tf_static", Kind::TF, QOS_TF_STATIC},
-      {"robot_description", Kind::String, QOS_LATCHED},
-      {"map", Kind::Grid, QOS_LATCHED},
-      {"map_markers", Kind::MapMarkers, QOS_LATCHED},
-      {"scheduler/status", Kind::String, QOS_LATCHED},  // scheduler 노드: 작업·돌고 있는 회차·기록
-      {"global_costmap/costmap", Kind::Grid, QOS_LATCHED},
-      {"local_costmap/costmap", Kind::Grid, QOS_LATCHED},
-      {"plan", Kind::Path, QOS_LATCHED},
-      {"local_plan", Kind::Path, QOS_SENSOR_DATA},
-      {"scan", Kind::Scan, QOS_SENSOR_DATA},
-      {"imu", Kind::Imu, QOS_SENSOR_DATA},
-      {"odom", Kind::Odometry, QOS_SENSOR_DATA},
-      {"odometry/filtered", Kind::Odometry, QOS_SENSOR_DATA},
-      {"joint_states", Kind::JointState, QOS_DEFAULT},
-      {"diagnostics", Kind::Diagnostics, QOS_DEFAULT},
-      {"rosout", Kind::Log, QOS_DEFAULT},
-      {"map_list", Kind::String, QOS_LATCHED},
-      {"map_name", Kind::String, QOS_LATCHED},
-      {"map_status", Kind::String, QOS_LATCHED},
-      {"slam_status", Kind::String, QOS_LATCHED},
-      {"goal_status", Kind::String, QOS_LATCHED},
-      {"collision_status", Kind::String, QOS_LATCHED},
-      {"system/terminal/out", Kind::String, QoS{100}},  // resource_monitor 웹 터미널 출력 (40 ms 묶음 — 끊김 없게 깊게)
+      {"tf", Kind::TF, srf_engine::QOS_TF},
+      {"tf_static", Kind::TF, srf_engine::QOS_TF_STATIC},
+      {"robot_description", Kind::String, srf_engine::QOS_LATCHED},
+      {"map", Kind::Grid, srf_engine::QOS_LATCHED},
+      {"map_markers", Kind::MapMarkers, srf_engine::QOS_LATCHED},
+      {"scheduler/status", Kind::String, srf_engine::QOS_LATCHED},  // scheduler 노드: 작업·돌고 있는 회차·기록
+      {"global_costmap/costmap", Kind::Grid, srf_engine::QOS_LATCHED},
+      {"local_costmap/costmap", Kind::Grid, srf_engine::QOS_LATCHED},
+      {"plan", Kind::Path, srf_engine::QOS_LATCHED},
+      {"local_plan", Kind::Path, srf_engine::QOS_SENSOR_DATA},
+      {"scan", Kind::Scan, srf_engine::QOS_SENSOR_DATA},
+      {"imu", Kind::Imu, srf_engine::QOS_SENSOR_DATA},
+      {"odom", Kind::Odometry, srf_engine::QOS_SENSOR_DATA},
+      {"odometry/filtered", Kind::Odometry, srf_engine::QOS_SENSOR_DATA},
+      {"joint_states", Kind::JointState, srf_engine::QOS_DEFAULT},
+      {"diagnostics", Kind::Diagnostics, srf_engine::QOS_DEFAULT},
+      {"rosout", Kind::Log, srf_engine::QOS_DEFAULT},
+      {"map_list", Kind::String, srf_engine::QOS_LATCHED},
+      {"map_name", Kind::String, srf_engine::QOS_LATCHED},
+      {"map_status", Kind::String, srf_engine::QOS_LATCHED},
+      {"slam_status", Kind::String, srf_engine::QOS_LATCHED},
+      {"goal_status", Kind::String, srf_engine::QOS_LATCHED},
+      {"collision_status", Kind::String, srf_engine::QOS_LATCHED},
+      {"system/terminal/out", Kind::String, srf_engine::QoS{100}},  // resource_monitor 웹 터미널 출력 (40 ms 묶음 — 끊김 없게 깊게)
   };
   return topics;
 }
 
-QoS qos_from_name(const std::string& name) {
-  if (name == "sensor" || name == "sensor_data") return QOS_SENSOR_DATA;
-  if (name == "latched" || name == "transient_local") return QOS_LATCHED;
-  if (name == "command") return QOS_COMMAND;
-  return QOS_DEFAULT;
+srf_engine::QoS qos_from_name(const std::string& name) {
+  if (name == "sensor" || name == "sensor_data") return srf_engine::QOS_SENSOR_DATA;
+  if (name == "latched" || name == "transient_local") return srf_engine::QOS_LATCHED;
+  if (name == "command") return srf_engine::QOS_COMMAND;
+  return srf_engine::QOS_DEFAULT;
 }
 
-std::string qos_name(const QoS& qos) {
-  if (qos.durability == Durability::TransientLocal) return "latched";
+std::string qos_name(const srf_engine::QoS& qos) {
+  if (qos.durability == srf_engine::Durability::TransientLocal) return "latched";
   if (qos.depth.has_value() && *qos.depth == 5) return "sensor";
   if (qos.depth.has_value() && *qos.depth == 1) return "command";
   return "default";
@@ -67,7 +67,7 @@ std::string qos_name(const QoS& qos) {
 
 }  // namespace
 
-VizWeb::VizWeb(VizWebOptions options, VizWebPluginRegistry registry, Context& context)
+VizWeb::VizWeb(VizWebOptions options, VizWebPluginRegistry registry, srf_engine::Context& context)
     : options_(std::move(options)), registry_(std::move(registry)), context_(&context),
       rpc_(std::make_unique<WebRpc>(context)) {
   register_default_web_rpc(*rpc_, context);
@@ -106,7 +106,7 @@ bool VizWeb::initialize(std::string& error) {
   roots.push_back(options_.www_root);
   server_ = std::make_unique<HttpServer>(
       options_.bind_address, options_.port, std::move(roots),
-      [this](const net::Frame& frame) {
+      [this](const srf_engine::net::Frame& frame) {
         if (link_) {
           (void)link_->send(frame);
         }
@@ -115,8 +115,8 @@ bool VizWeb::initialize(std::string& error) {
       [this](const std::string& text, HttpServer::TextReply reply) {
         rpc_->handle(text, std::move(reply));
       });
-  link_->set_frame_handler([this](const net::Frame& frame) {
-    server_->broadcast_binary(net::encode_body(frame));
+  link_->set_frame_handler([this](const srf_engine::net::Frame& frame) {
+    server_->broadcast_binary(srf_engine::net::encode_body(frame));
   });
   link_->set_status_handler([this](bool connected) {
     robot_connected_.store(connected);
@@ -193,18 +193,18 @@ void VizWeb::add_www(const std::string& folder) {
 }
 
 void VizWeb::register_topic_rpc() {
-  rpc_->add("topic/list", [this](const Json&, const WebRpc::Notify&) { return topic_list_json(); });
+  rpc_->add("topic/list", [this](const srf_engine::Json&, const WebRpc::Notify&) { return topic_list_json(); });
 
-  rpc_->add("topic/register", [this](const Json& params, const WebRpc::Notify&) {
+  rpc_->add("topic/register", [this](const srf_engine::Json& params, const WebRpc::Notify&) {
     ContextLink::TopicSpec spec;
     spec.name = params["name"].as_string();
-    spec.kind = static_cast<net::Kind>(params["kind"].as_int(static_cast<int>(net::Kind::String)));
+    spec.kind = static_cast<srf_engine::net::Kind>(params["kind"].as_int(static_cast<int>(srf_engine::net::Kind::String)));
     spec.qos = qos_from_name(params["qos"].as_string("default"));
     const std::string source = params["source"].as_string("plugin");
     const bool subscribe = params["subscribe"].as_bool(true);
     std::string error;
     const bool ok = register_topic(spec, source, subscribe, error);
-    Json result = Json::object();
+    srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = ok;
     result["subscribed"] = ok && subscribe;
     if (!error.empty()) {
@@ -213,10 +213,10 @@ void VizWeb::register_topic_rpc() {
     return result;
   });
 
-  rpc_->add("topic/subscribe", [this](const Json& params, const WebRpc::Notify&) {
+  rpc_->add("topic/subscribe", [this](const srf_engine::Json& params, const WebRpc::Notify&) {
     std::string error;
     const bool ok = set_topic_subscription(params["name"].as_string(), true, error);
-    Json result = Json::object();
+    srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = ok;
     if (!error.empty()) {
       result["error"] = error;
@@ -224,10 +224,10 @@ void VizWeb::register_topic_rpc() {
     return result;
   });
 
-  rpc_->add("topic/unsubscribe", [this](const Json& params, const WebRpc::Notify&) {
+  rpc_->add("topic/unsubscribe", [this](const srf_engine::Json& params, const WebRpc::Notify&) {
     std::string error;
     const bool ok = set_topic_subscription(params["name"].as_string(), false, error);
-    Json result = Json::object();
+    srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = ok;
     if (!error.empty()) {
       result["error"] = error;
@@ -274,7 +274,7 @@ bool VizWeb::register_topic(const ContextLink::TopicSpec& spec, const std::strin
       }
       found->second.subscribed = true;
       // 래치 토픽은 이름 목록이 아니라 QoS로: 늦게 붙은 브라우저도 마지막 값을 받는다
-      server_->set_latched(spec.name, found->second.spec.qos.durability == Durability::TransientLocal);
+      server_->set_latched(spec.name, found->second.spec.qos.durability == srf_engine::Durability::TransientLocal);
     } catch (const std::exception& exception) {
       error = exception.what();
       return false;
@@ -316,12 +316,12 @@ bool VizWeb::set_topic_subscription(const std::string& name, bool subscribe,
   return true;
 }
 
-Json VizWeb::topic_list_json() const {
-  Json array = Json::array();
+srf_engine::Json VizWeb::topic_list_json() const {
+  srf_engine::Json array = srf_engine::Json::array();
   {
     std::lock_guard<std::mutex> lock(topics_mutex_);
     for (const auto& [name, entry] : topics_) {
-      Json item = Json::object();
+      srf_engine::Json item = srf_engine::Json::object();
       item["name"] = name;
       item["kind"] = static_cast<int>(entry.spec.kind);
       item["source"] = entry.source;
@@ -330,7 +330,7 @@ Json VizWeb::topic_list_json() const {
       array.push(std::move(item));
     }
   }
-  Json result = Json::object();
+  srf_engine::Json result = srf_engine::Json::object();
   result["topics"] = std::move(array);
   return result;
 }
@@ -380,4 +380,4 @@ std::uint16_t VizWeb::port() const { return server_ ? server_->port() : 0; }
 
 bool VizWeb::connected() const { return link_ && link_->connected(); }
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

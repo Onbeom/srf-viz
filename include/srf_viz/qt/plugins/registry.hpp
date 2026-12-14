@@ -3,12 +3,12 @@
 #include <string>
 #include <vector>
 
-#include "srf/viz/viz_plugin.hpp"
+#include "srf_viz/qt/viz_plugin.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 // Registers only the core plugins named in ids (teleop, resources); an empty list registers nothing.
 // Navigation / map panels (slam, navigation) come from srf-nav's viz/qt, the arm panel (manipulator) from srf-manipulation's.
 void register_core_plugins(VizPluginRegistry& registry, const std::vector<std::string>& ids);
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

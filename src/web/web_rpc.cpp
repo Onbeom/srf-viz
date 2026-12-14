@@ -1,4 +1,4 @@
-#include "srf/viz_web/web_rpc.hpp"
+#include "srf_viz/web/web_rpc.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -12,65 +12,65 @@
 #include <thread>
 #include <utility>
 
-#include "srf/context.hpp"
-#include "srf/msgs.hpp"
-#include "srf/msgs/rcl_interfaces.hpp"
-#include "srf/parameter_rpc.hpp"
-#include "srf/control/controller_manager.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/msgs/rcl_interfaces.hpp"
+#include "srf_engine/parameter_rpc.hpp"
+#include "srf_engine/control/controller_manager.hpp"
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 namespace {
 
-Json parameter_value_json(const msgs::rcl_interfaces::ParameterValue& value) {
-  using Type = msgs::rcl_interfaces::ParameterType;
+srf_engine::Json parameter_value_json(const srf_engine::msgs::rcl_interfaces::ParameterValue& value) {
+  using Type = srf_engine::msgs::rcl_interfaces::ParameterType;
   switch (static_cast<Type>(value.type)) {
     case Type::Bool:
-      return Json(value.bool_value);
+      return srf_engine::Json(value.bool_value);
     case Type::Integer:
-      return Json(value.integer_value);
+      return srf_engine::Json(value.integer_value);
     case Type::Double:
-      return Json(value.double_value);
+      return srf_engine::Json(value.double_value);
     case Type::String:
-      return Json(value.string_value);
+      return srf_engine::Json(value.string_value);
     case Type::BoolArray: {
-      Json array = Json::array();
+      srf_engine::Json array = srf_engine::Json::array();
       for (const bool item : value.bool_array_value) {
-        array.push(Json(item));
+        array.push(srf_engine::Json(item));
       }
       return array;
     }
     case Type::IntegerArray: {
-      Json array = Json::array();
+      srf_engine::Json array = srf_engine::Json::array();
       for (const std::int64_t item : value.integer_array_value) {
-        array.push(Json(item));
+        array.push(srf_engine::Json(item));
       }
       return array;
     }
     case Type::DoubleArray: {
-      Json array = Json::array();
+      srf_engine::Json array = srf_engine::Json::array();
       for (const double item : value.double_array_value) {
-        array.push(Json(item));
+        array.push(srf_engine::Json(item));
       }
       return array;
     }
     case Type::StringArray: {
-      Json array = Json::array();
+      srf_engine::Json array = srf_engine::Json::array();
       for (const auto& item : value.string_array_value) {
-        array.push(Json(item));
+        array.push(srf_engine::Json(item));
       }
       return array;
     }
     case Type::NotSet:
     default:
-      return Json();
+      return srf_engine::Json();
   }
 }
 
-msgs::rcl_interfaces::ParameterValue json_parameter_value(const Json& value,
+srf_engine::msgs::rcl_interfaces::ParameterValue json_parameter_value(const srf_engine::Json& value,
                                                           std::uint8_t hint) {
-  using Type = msgs::rcl_interfaces::ParameterType;
-  msgs::rcl_interfaces::ParameterValue result;
+  using Type = srf_engine::msgs::rcl_interfaces::ParameterType;
+  srf_engine::msgs::rcl_interfaces::ParameterValue result;
   Type type = static_cast<Type>(hint);
   if (type == Type::NotSet) {
     if (value.is_bool()) {
@@ -134,8 +134,8 @@ msgs::rcl_interfaces::ParameterValue json_parameter_value(const Json& value,
   return result;
 }
 
-std::map<std::string, Json> json_object_map(const Json& value) {
-  std::map<std::string, Json> result;
+std::map<std::string, srf_engine::Json> json_object_map(const srf_engine::Json& value) {
+  std::map<std::string, srf_engine::Json> result;
   for (const auto& [key, item] : value.as_object()) {
     result[key] = item;
   }
@@ -145,16 +145,16 @@ std::map<std::string, Json> json_object_map(const Json& value) {
 }  // namespace
 
 struct WebRpc::Impl {
-  explicit Impl(Context& context_value) : context(context_value) {}
+  explicit Impl(srf_engine::Context& context_value) : context(context_value) {}
   ~Impl() { shutdown(); }
 
-  Context& context;
+  srf_engine::Context& context;
   std::mutex methods_mutex;
   std::map<std::string, Handler> methods;
   struct Task {
-    Json id;
+    srf_engine::Json id;
     std::string method;
-    Json params;
+    srf_engine::Json params;
     Reply reply;
   };
   std::mutex queue_mutex;
@@ -207,7 +207,7 @@ struct WebRpc::Impl {
           handler = found->second;
         }
       }
-      Json response = Json::object();
+      srf_engine::Json response = srf_engine::Json::object();
       response["id"] = task.id;
       if (!handler) {
         response["ok"] = false;
@@ -215,13 +215,13 @@ struct WebRpc::Impl {
       } else {
         try {
           const Notify notify = [reply = task.reply](const std::string& event,
-                                                     const Json& params) {
-            Json message = Json::object();
+                                                     const srf_engine::Json& params) {
+            srf_engine::Json message = srf_engine::Json::object();
             message["event"] = event;
             message["params"] = params;
             reply(message.dump());
           };
-          Json result = handler(task.params, notify);
+          srf_engine::Json result = handler(task.params, notify);
           response["ok"] = true;
           response["result"] = std::move(result);
         } catch (const std::exception& error) {
@@ -236,7 +236,7 @@ struct WebRpc::Impl {
   }
 };
 
-WebRpc::WebRpc(Context& context) : impl_(std::make_unique<Impl>(context)) {}
+WebRpc::WebRpc(srf_engine::Context& context) : impl_(std::make_unique<Impl>(context)) {}
 WebRpc::~WebRpc() { shutdown(); }
 
 void WebRpc::add(std::string method, Handler handler) {
@@ -249,7 +249,7 @@ void WebRpc::shutdown() { impl_->shutdown(); }
 
 void WebRpc::handle(const std::string& text, Reply reply) {
   if (text.size() > 1024u * 1024u) {
-    Json response = Json::object();
+    srf_engine::Json response = srf_engine::Json::object();
     response["ok"] = false;
     response["error"] = "RPC request too large";
     if (reply) {
@@ -257,9 +257,9 @@ void WebRpc::handle(const std::string& text, Reply reply) {
     }
     return;
   }
-  const auto parsed = Json::parse(text);
+  const auto parsed = srf_engine::Json::parse(text);
   if (!parsed || !parsed->is_object()) {
-    Json response = Json::object();
+    srf_engine::Json response = srf_engine::Json::object();
     response["ok"] = false;
     response["error"] = "invalid JSON";
     if (reply) {
@@ -273,7 +273,7 @@ void WebRpc::handle(const std::string& text, Reply reply) {
   task.params = (*parsed)["params"];
   task.reply = std::move(reply);
   if (task.method.empty()) {
-    Json response = Json::object();
+    srf_engine::Json response = srf_engine::Json::object();
     response["id"] = task.id;
     response["ok"] = false;
     response["error"] = "method가 없다";
@@ -292,16 +292,16 @@ void WebRpc::handle(const std::string& text, Reply reply) {
   impl_->queue_cv.notify_one();
 }
 
-void register_default_web_rpc(WebRpc& rpc, Context& context) {
+void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context) {
   // 스케줄 (scheduler 노드): {"method":"add|update|remove|list|history|run|cancel","params":{...}} → 그 서비스의 JSON
-  rpc.add("scheduler/call", [&context](const Json& params, const WebRpc::Notify&) {
+  rpc.add("scheduler/call", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
     const std::string method = params["method"].as_string();
     try {
-      const auto response = context.services().call<msgs::String, msgs::String>(
-          "scheduler/" + method, msgs::String{params["params"].is_object() ? params["params"].dump() : "{}"});
-      return Json::parse(response.data).value_or(Json(response.data));
+      const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>(
+          "scheduler/" + method, srf_engine::msgs::String{params["params"].is_object() ? params["params"].dump() : "{}"});
+      return srf_engine::Json::parse(response.data).value_or(srf_engine::Json(response.data));
     } catch (const std::exception& error) {
-      Json result = Json::object();
+      srf_engine::Json result = srf_engine::Json::object();
       result["ok"] = false;
       result["error"] = std::string("scheduler 노드 없음: ") + error.what();
       return result;
@@ -310,12 +310,12 @@ void register_default_web_rpc(WebRpc& rpc, Context& context) {
 
   // 장비 명령 (resource_monitor): 한 번 실행 · 웹 터미널 (출력은 토픽 system/terminal/out). 그대로 넘긴다
   for (const char* service : {"system/command", "system/terminal/open", "system/terminal/in", "system/terminal/resize", "system/terminal/close"}) {
-    rpc.add(service, [&context, service](const Json& params, const WebRpc::Notify&) {
+    rpc.add(service, [&context, service](const srf_engine::Json& params, const WebRpc::Notify&) {
       try {
-        const auto response = context.services().call<msgs::String, msgs::String>(service, msgs::String{params.dump()});
-        return Json::parse(response.data).value_or(Json(response.data));
+        const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>(service, srf_engine::msgs::String{params.dump()});
+        return srf_engine::Json::parse(response.data).value_or(srf_engine::Json(response.data));
       } catch (const std::exception& error) {
-        Json result = Json::object();
+        srf_engine::Json result = srf_engine::Json::object();
         result["ok"] = false;
         result["error"] = std::string(service) + " 없음: " + error.what();
         return result;
@@ -324,20 +324,20 @@ void register_default_web_rpc(WebRpc& rpc, Context& context) {
   }
 
   // 지도 마커·구역 (map_marker 노드). JSON 모양은 map_markers 토픽과 같다.
-  rpc.add("markers/upsert", [&context](const Json& params, const WebRpc::Notify&) {
-    const auto pose_of = [](const Json& j) {
-      msgs::Pose pose;
+  rpc.add("markers/upsert", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+    const auto pose_of = [](const srf_engine::Json& j) {
+      srf_engine::msgs::Pose pose;
       pose.position = {j["position"]["x"].as_double(), j["position"]["y"].as_double(), j["position"]["z"].as_double()};
-      const Json& q = j["orientation"];
-      pose.orientation = q.is_object() ? msgs::Quaternion{q["x"].as_double(), q["y"].as_double(), q["z"].as_double(),
+      const srf_engine::Json& q = j["orientation"];
+      pose.orientation = q.is_object() ? srf_engine::msgs::Quaternion{q["x"].as_double(), q["y"].as_double(), q["z"].as_double(),
                                                           q["w"].as_double(1.0)}
-                                       : msgs::Quaternion{0, 0, 0, 1};
+                                       : srf_engine::msgs::Quaternion{0, 0, 0, 1};
       return pose;
     };
-    const auto vector_of = [](const Json& j) {
-      return msgs::Vector3{j["x"].as_double(), j["y"].as_double(), j["z"].as_double()};
+    const auto vector_of = [](const srf_engine::Json& j) {
+      return srf_engine::msgs::Vector3{j["x"].as_double(), j["y"].as_double(), j["z"].as_double()};
     };
-    const auto properties_of = [](const Json& j) {
+    const auto properties_of = [](const srf_engine::Json& j) {
       std::vector<msgs::KeyValue> out;
       if (j.is_object()) {
         for (const auto& [key, value] : j.as_object()) {
@@ -469,7 +469,7 @@ void register_default_web_rpc(WebRpc& rpc, Context& context) {
   });
 
   rpc.add("controller/switch", [&context](const Json& params, const WebRpc::Notify&) {
-    srf::control::SwitchControllerRequest request;
+    srf_engine::control::SwitchControllerRequest request;
     for (const auto& item : params["start"].as_array()) {
       request.start_controllers.push_back(item.as_string());
     }
@@ -477,8 +477,8 @@ void register_default_web_rpc(WebRpc& rpc, Context& context) {
       request.stop_controllers.push_back(item.as_string());
     }
     request.strictness = params["strictness"].as_int(1);
-    const auto response = context.services().call<srf::control::SwitchControllerRequest,
-                                                  srf::control::SwitchControllerResponse>(
+    const auto response = context.services().call<srf_engine::control::SwitchControllerRequest,
+                                                  srf_engine::control::SwitchControllerResponse>(
         "controller_manager/switch_controller", request);
     Json result = Json::object();
     result["ok"] = response.ok;
@@ -496,4 +496,4 @@ void register_default_web_rpc(WebRpc& rpc, Context& context) {
   });
 }
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

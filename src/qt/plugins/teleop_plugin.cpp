@@ -1,4 +1,4 @@
-#include "srf/viz/plugins/teleop_plugin.hpp"
+#include "srf_viz/qt/plugins/teleop_plugin.hpp"
 
 #include <QAbstractSlider>
 #include <QAbstractSpinBox>
@@ -20,12 +20,12 @@
 #include <algorithm>
 #include <cmath>
 
-#include "srf/viz/key_bindings.hpp"
-#include "srf/viz/map_view.hpp"
-#include "srf/viz/scene_view.hpp"
-#include "srf/viz/viz_window.hpp"
+#include "srf_viz/qt/key_bindings.hpp"
+#include "srf_viz/qt/map_view.hpp"
+#include "srf_viz/qt/scene_view.hpp"
+#include "srf_viz/qt/viz_window.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 TeleopPlugin::TeleopPlugin() : VizPlugin({"teleop", "Teleop", "1.0", {}}) {}
 
@@ -249,4 +249,4 @@ bool TeleopPlugin::eventFilter(QObject* watched, QEvent* event) {
   return false;
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

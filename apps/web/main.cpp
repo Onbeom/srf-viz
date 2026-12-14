@@ -2,16 +2,16 @@
 #include <string>
 #include <utility>
 
-#include "srf/app.hpp"
-#include "srf/viz_web/viz_web.hpp"
-#include "srf/viz_web/viz_web_cli.hpp"
-#include "srf/viz_web/viz_web_plugins.hpp"
+#include "srf_engine/app.hpp"
+#include "srf_viz/web/viz_web.hpp"
+#include "srf_viz/web/viz_web_cli.hpp"
+#include "srf_viz/web/viz_web_plugins.hpp"
 
 int main(int argc, char** argv) {
-  srf::viz_web::VizWebOptions options;
+  srf_viz::web::VizWebOptions options;
   bool help = false;
   std::string error;
-  if (!srf::viz_web::parse_viz_web_options(argc, argv, options, help, error)) {
+  if (!srf_viz::web::parse_viz_web_options(argc, argv, options, help, error)) {
     std::fprintf(stderr, "[viz-web] %s\n", error.c_str());
     return 1;
   }
@@ -20,18 +20,18 @@ int main(int argc, char** argv) {
   }
 
   // Core web viewer plugins. Navigation / map panels come from srf-nav's viz/web; project gateways add their own.
-  srf::viz_web::VizWebPluginRegistry registry;
-  srf::viz_web::register_core_web_plugins(registry,
+  srf_viz::web::VizWebPluginRegistry registry;
+  srf_viz::web::register_core_web_plugins(registry,
                                             {"teleop", "diagnostics", "markers", "resources"});
 
-  srf::net::PeerNetworkOptions network;
+  srf_engine::net::PeerNetworkOptions network;
   network.name = "srf_viz_web";
   if (!options.robot_host.empty()) {
     network.add_server(options.robot_host, options.robot_port);
   }
   network.token = options.token;
-  srf::App app(nullptr, network);
-  srf::viz_web::VizWeb web(std::move(options), std::move(registry), app.context());
+  srf_engine::App app(nullptr, network);
+  srf_viz::web::VizWeb web(std::move(options), std::move(registry), app.context());
   if (!web.initialize(error)) {
     std::fprintf(stderr, "[viz-web] %s\n", error.c_str());
     return 1;

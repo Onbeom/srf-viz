@@ -1,6 +1,6 @@
-#include "srf/util/base64.hpp"
-#include "srf/util/hash.hpp"
-#include "srf/viz_web/websocket.hpp"
+#include "srf_engine/util/base64.hpp"
+#include "srf_engine/util/hash.hpp"
+#include "srf_viz/web/websocket.hpp"
 
 #include <arpa/inet.h>
 #include <sys/socket.h>
@@ -15,7 +15,7 @@
 #define MSG_NOSIGNAL 0
 #endif
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 namespace {
 
@@ -58,8 +58,8 @@ bool send_all(int fd, const std::uint8_t* data, std::size_t size) {
 
 std::string websocket_accept(const std::string& key) {
   const std::string magic = key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-  const auto digest = srf::hash::sha1(magic);  // RFC 6455 이 SHA-1 을 정했다
-  return srf::base64::encode(digest.data(), digest.size());
+  const auto digest = srf_engine::hash::sha1(magic);  // RFC 6455 이 SHA-1 을 정했다
+  return srf_engine::base64::encode(digest.data(), digest.size());
 }
 
 bool websocket_read_frame(int fd, std::uint8_t& opcode, std::vector<std::uint8_t>& payload) {
@@ -135,4 +135,4 @@ bool websocket_send_frame(int fd, std::uint8_t opcode, const std::vector<std::ui
   return websocket_send_frame(fd, opcode, payload.data(), payload.size());
 }
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

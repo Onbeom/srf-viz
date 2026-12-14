@@ -8,19 +8,19 @@
 #include <string>
 #include <vector>
 
-#include "srf/viz_web/context_link.hpp"
-#include "srf/viz_web/viz_web_plugins.hpp"
-#include "srf/viz_web/web_rpc.hpp"
+#include "srf_viz/web/context_link.hpp"
+#include "srf_viz/web/viz_web_plugins.hpp"
+#include "srf_viz/web/web_rpc.hpp"
 
 #ifndef SRF_VIZ_WEB_ROOT
 #define SRF_VIZ_WEB_ROOT "viz/web/www"
 #endif
 
-namespace srf {
+namespace srf_engine {
 class Context;
 }
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 class HttpServer;
 
@@ -44,7 +44,7 @@ struct VizWebOptions {
 // 브라우저 프레임으로 중계한다.
 class VizWeb final : private VizWebHost {
  public:
-  VizWeb(VizWebOptions options, VizWebPluginRegistry registry, Context& context);
+  VizWeb(VizWebOptions options, VizWebPluginRegistry registry, srf_engine::Context& context);
   ~VizWeb() override;
 
   VizWeb(const VizWeb&) = delete;
@@ -69,7 +69,7 @@ class VizWeb final : private VizWebHost {
   };
 
   // VizWebHost (플러그인 configure()용)
-  Context& context() override { return *context_; }
+  srf_engine::Context& context() override { return *context_; }
   void add_topic(const ContextLink::TopicSpec& topic) override;
   void add_www(const std::string& folder) override;
 
@@ -78,14 +78,14 @@ class VizWeb final : private VizWebHost {
   bool register_topic(const ContextLink::TopicSpec& spec, const std::string& source,
                       bool subscribe, std::string& error);
   bool set_topic_subscription(const std::string& name, bool subscribe, std::string& error);
-  [[nodiscard]] Json topic_list_json() const;
+  [[nodiscard]] srf_engine::Json topic_list_json() const;
 
   VizWebOptions options_;
   VizWebPluginRegistry registry_;
   std::vector<std::unique_ptr<IVizWebPlugin>> plugins_;  // rpc_보다 먼저 선언 — RPC 핸들러가 플러그인을 잡고 있을 수 있다
   std::vector<std::string> plugin_www_;
   std::string manifest_;
-  Context* context_ = nullptr;
+  srf_engine::Context* context_ = nullptr;
   std::unique_ptr<ContextLink> link_;
   std::unique_ptr<HttpServer> server_;
   std::unique_ptr<WebRpc> rpc_;
@@ -96,4 +96,4 @@ class VizWeb final : private VizWebHost {
   bool initialized_ = false;
 };
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

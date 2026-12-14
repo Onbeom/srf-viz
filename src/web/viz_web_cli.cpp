@@ -1,13 +1,13 @@
-#include "srf/viz_web/viz_web_cli.hpp"
+#include "srf_viz/web/viz_web_cli.hpp"
 
 #include <cstdio>
 #include <stdexcept>
 #include <string>
 
-#include "srf/util/args.hpp"
-#include "srf/util/strings.hpp"
+#include "srf_engine/util/args.hpp"
+#include "srf_engine/util/strings.hpp"
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 namespace {
 
@@ -24,7 +24,7 @@ void parse_robot(const std::string& text, VizWebOptions& options) {
     return;
   }
   options.robot_host = text.substr(0, colon);
-  const long long port = srf::strings::to_int(text.substr(colon + 1)).value_or(0);
+  const long long port = srf_engine::strings::to_int(text.substr(colon + 1)).value_or(0);
   options.robot_port = port > 0 && port <= 65535 ? static_cast<std::uint16_t>(port) : 9000;
 }
 
@@ -42,7 +42,7 @@ bool parse_viz_web_options(int argc, char** argv, VizWebOptions& options, bool& 
   }
 
   try {
-    const srf::Args args(argc, argv);
+    const srf_engine::Args args(argc, argv);
     if (args.help()) {
       print_usage(program);
       help = true;
@@ -73,4 +73,4 @@ bool parse_viz_web_options(int argc, char** argv, VizWebOptions& options, bool& 
   return true;
 }
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

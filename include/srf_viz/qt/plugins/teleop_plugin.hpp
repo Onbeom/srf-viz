@@ -5,7 +5,7 @@
 
 #include <string>
 
-#include "srf/viz/viz_plugin.hpp"
+#include "srf_viz/qt/viz_plugin.hpp"
 
 class QDockWidget;
 class QLabel;
@@ -13,7 +13,7 @@ class QPushButton;
 class QSlider;
 class QTimer;
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 // 주행 텔레옵 플러그인: 방향 패드 + 속도 + W/A/S/D 키 전달.
 // 코어 VizWindow는 이 도크를 모른다. 플러그인을 넣어야만 텔레옵이 켜진다.
@@ -45,4 +45,4 @@ class TeleopPlugin final : public QObject, public VizPlugin {
   bool active_ = false;
 };
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

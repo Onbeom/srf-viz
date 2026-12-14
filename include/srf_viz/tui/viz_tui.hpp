@@ -5,9 +5,9 @@
 #include <string>
 #include <vector>
 
-#include "srf/viz_tui/tui_plugin.hpp"
+#include "srf_viz/tui/tui_plugin.hpp"
 
-namespace srf::viz_tui {
+namespace srf_viz::tui {
 
 struct VizTuiOptions {
   std::string robot_host = "127.0.0.1";
@@ -21,14 +21,14 @@ bool parse_viz_tui_options(int argc, char** argv, VizTuiOptions& options, bool& 
 
 class VizTui {
  public:
-  VizTui(VizTuiOptions options, TuiPluginRegistry registry, Context& context);
+  VizTui(VizTuiOptions options, TuiPluginRegistry registry, srf_engine::Context& context);
   // 화면을 띄우고 q(또는 Ctrl+C)로 닫힐 때까지 돈다.
   int run();
 
  private:
   VizTuiOptions options_;
   TuiPluginRegistry registry_;
-  Context& context_;
+  srf_engine::Context& context_;
 };
 
-}  // namespace srf::viz_tui
+}  // namespace srf_viz::tui

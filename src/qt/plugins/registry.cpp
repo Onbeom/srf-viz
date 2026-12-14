@@ -1,11 +1,11 @@
-#include "srf/viz/plugins/registry.hpp"
+#include "srf_viz/qt/plugins/registry.hpp"
 
 #include <memory>
 
-#include "srf/viz/plugins/resources_plugin.hpp"
-#include "srf/viz/plugins/teleop_plugin.hpp"
+#include "srf_viz/qt/plugins/resources_plugin.hpp"
+#include "srf_viz/qt/plugins/teleop_plugin.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 void register_core_plugins(VizPluginRegistry& registry, const std::vector<std::string>& ids) {
   for (const auto& id : ids) {
@@ -17,4 +17,4 @@ void register_core_plugins(VizPluginRegistry& registry, const std::vector<std::s
   }
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

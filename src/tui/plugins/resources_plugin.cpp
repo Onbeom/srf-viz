@@ -8,12 +8,12 @@
 #include <mutex>
 #include <optional>
 
-#include "srf/msgs.hpp"
-#include "srf/node.hpp"
-#include "srf/nodes/resource_monitor.hpp"
-#include "srf/viz_tui/plugins.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_engine/nodes/resource_monitor.hpp"
+#include "srf_viz/tui/plugins.hpp"
 
-namespace srf::viz_tui {
+namespace srf_viz::tui {
 
 namespace {
 
@@ -23,7 +23,7 @@ constexpr std::size_t kHistory = 60;
 // 구독 콜백(다른 스레드)과 화면이 같이 본다.
 struct State {
   std::mutex mutex;
-  std::optional<nodes::ResourceSample> latest;
+  std::optional<srf_engine::nodes::ResourceSample> latest;
   std::deque<double> cpu, mem;
   Clock::time_point at{};
 };
@@ -54,10 +54,10 @@ ftxui::Element row(const std::string& label, double percent, const std::string& 
 class ResourcesTab final : public ftxui::ComponentBase {
  public:
   explicit ResourcesTab(TuiHost& host) {
-    host.node().subscribe<msgs::DiagnosticArray>(
+    host.node().subscribe<srf_engine::msgs::DiagnosticArray>(
         "diagnostics",
-        [state = state_](const msgs::DiagnosticArray& array) {
-          const auto sample = nodes::parse_resources(array);
+        [state = state_](const srf_engine::msgs::DiagnosticArray& array) {
+          const auto sample = srf_engine::nodes::parse_resources(array);
           if (!sample) return;  // 다른 노드의 diagnostics
           std::lock_guard<std::mutex> lock(state->mutex);
           state->latest = *sample;
@@ -70,12 +70,12 @@ class ResourcesTab final : public ftxui::ComponentBase {
           push(state->cpu, sample->cpu);
           push(state->mem, sample->mem_percent);
         },
-        QOS_DEFAULT);
+        srf_engine::QOS_DEFAULT);
   }
 
   ftxui::Element OnRender() override {
     using namespace ftxui;
-    std::optional<nodes::ResourceSample> s;
+    std::optional<srf_engine::nodes::ResourceSample> s;
     std::deque<double> cpu, mem;
     bool stale = false;
     {
@@ -129,4 +129,4 @@ class ResourcesPlugin final : public TuiPlugin {
 
 std::unique_ptr<ITuiPlugin> make_resources_plugin() { return std::make_unique<ResourcesPlugin>(); }
 
-}  // namespace srf::viz_tui
+}  // namespace srf_viz::tui

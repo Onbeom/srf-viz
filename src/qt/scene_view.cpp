@@ -1,7 +1,7 @@
-#include "srf/viz/scene_view.hpp"
+#include "srf_viz/qt/scene_view.hpp"
 
-#include "srf/viz/costmap_color.hpp"
-#include "srf/viz/key_bindings.hpp"
+#include "srf_viz/qt/costmap_color.hpp"
+#include "srf_viz/qt/key_bindings.hpp"
 
 #include <QAction>
 #include <QFocusEvent>
@@ -31,9 +31,9 @@
 #include <set>
 #include <utility>
 
-#include "srf/tf/math.hpp"
+#include "srf_engine/tf/math.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 namespace {
 
@@ -44,7 +44,7 @@ QColor with_alpha(QColor color, int alpha) {
   return color;
 }
 
-QImage build_grid_image(const msgs::OccupancyGrid& grid, bool costmap) {
+QImage build_grid_image(const srf_engine::msgs::OccupancyGrid& grid, bool costmap) {
   const int width = static_cast<int>(grid.info.width);
   const int height = static_cast<int>(grid.info.height);
   if (width <= 0 || height <= 0 || grid.data.size() < static_cast<std::size_t>(width * height)) {
@@ -76,14 +76,14 @@ QImage build_grid_image(const msgs::OccupancyGrid& grid, bool costmap) {
   return image;
 }
 
-msgs::Transform origin_transform(const UrdfVisual& visual) {
-  msgs::Transform transform;
+srf_engine::msgs::Transform origin_transform(const srf_engine::UrdfVisual& visual) {
+  srf_engine::msgs::Transform transform;
   transform.translation = {visual.xyz[0], visual.xyz[1], visual.xyz[2]};
-  transform.rotation = tfmath::from_rpy(visual.rpy[0], visual.rpy[1], visual.rpy[2]);
+  transform.rotation = srf_engine::tfmath::from_rpy(visual.rpy[0], visual.rpy[1], visual.rpy[2]);
   return transform;
 }
 
-msgs::Transform transform_of(const msgs::Pose& pose) {
+srf_engine::msgs::Transform transform_of(const srf_engine::msgs::Pose& pose) {
   return {{pose.position.x, pose.position.y, pose.position.z}, pose.orientation};
 }
 
@@ -310,7 +310,7 @@ SceneView::Projected SceneView::project(const QVector3D& point) const {
           true};
 }
 
-std::optional<msgs::PoseStamped> SceneView::robot_pose() const {
+std::optional<srf_engine::msgs::PoseStamped> SceneView::robot_pose() const {
   for (const auto& frame : {"base_footprint", "base_link"}) {
     if (auto pose = model_.pose_in_fixed(frame)) {
       return pose;
@@ -320,9 +320,9 @@ std::optional<msgs::PoseStamped> SceneView::robot_pose() const {
   if (filtered) {
     const auto frame_transform = model_.transform_in_fixed(filtered->header.frame_id);
     if (frame_transform) {
-      const msgs::Transform pose_transform = transform_of(filtered->pose.pose);
-      const msgs::Transform composed = tfmath::compose(frame_transform->transform, pose_transform);
-      msgs::PoseStamped pose;
+      const srf_engine::msgs::Transform pose_transform = transform_of(filtered->pose.pose);
+      const srf_engine::msgs::Transform composed = srf_engine::tfmath::compose(frame_transform->transform, pose_transform);
+      srf_engine::msgs::PoseStamped pose;
       pose.header.frame_id = model_.fixed_frame();
       pose.pose.position = {composed.translation.x, composed.translation.y, composed.translation.z};
       pose.pose.orientation = composed.rotation;
@@ -340,11 +340,11 @@ std::optional<QVector3D> SceneView::robot_position() const {
   return std::nullopt;
 }
 
-msgs::Transform SceneView::link_transform(const std::string& frame) const {
+srf_engine::msgs::Transform SceneView::link_transform(const std::string& frame) const {
   if (const auto transform = model_.transform_in_fixed(frame)) {
     return transform->transform;
   }
-  return tfmath::kIdentity;
+  return srf_engine::tfmath::kIdentity;
 }
 
 void SceneView::draw_line(QPainter& painter, const QVector3D& a, const QVector3D& b, const QColor& color,
@@ -374,7 +374,7 @@ void SceneView::draw_face(QPainter& painter, const std::vector<QVector3D>& point
   painter.setBrush(Qt::NoBrush);
 }
 
-void SceneView::draw_box(QPainter& painter, const msgs::Transform& transform, const std::array<double, 3>& size,
+void SceneView::draw_box(QPainter& painter, const srf_engine::msgs::Transform& transform, const std::array<double, 3>& size,
                          const QColor& fill, const QColor& outline) const {
   const double hx = size[0] / 2.0;
   const double hy = size[1] / 2.0;
@@ -384,7 +384,7 @@ void SceneView::draw_box(QPainter& painter, const msgs::Transform& transform, co
   for (int sx : {-1, 1}) {
     for (int sy : {-1, 1}) {
       for (int sz : {-1, 1}) {
-        const msgs::Vector3 point = tfmath::apply(transform, msgs::Vector3{sx * hx, sy * hy, sz * hz});
+        const srf_engine::msgs::Vector3 point = srf_engine::tfmath::apply(transform, srf_engine::msgs::Vector3{sx * hx, sy * hy, sz * hz});
         corners[static_cast<std::size_t>(index++)] =
             QVector3D(static_cast<float>(point.x), static_cast<float>(point.y), static_cast<float>(point.z));
       }
@@ -404,7 +404,7 @@ void SceneView::draw_box(QPainter& painter, const msgs::Transform& transform, co
   face(1, 3, 7, 5);  // z+
 }
 
-void SceneView::draw_cylinder(QPainter& painter, const msgs::Transform& transform, double radius, double length,
+void SceneView::draw_cylinder(QPainter& painter, const srf_engine::msgs::Transform& transform, double radius, double length,
                               const QColor& fill, const QColor& outline) const {
   constexpr int kSegments = 16;
   const double half = length / 2.0;
@@ -414,8 +414,8 @@ void SceneView::draw_cylinder(QPainter& painter, const msgs::Transform& transfor
     const double angle = 2.0 * kPi * static_cast<double>(i) / kSegments;
     const double x = radius * std::cos(angle);
     const double y = radius * std::sin(angle);
-    const msgs::Vector3 low = tfmath::apply(transform, msgs::Vector3{x, y, -half});
-    const msgs::Vector3 high = tfmath::apply(transform, msgs::Vector3{x, y, half});
+    const srf_engine::msgs::Vector3 low = srf_engine::tfmath::apply(transform, srf_engine::msgs::Vector3{x, y, -half});
+    const srf_engine::msgs::Vector3 high = srf_engine::tfmath::apply(transform, srf_engine::msgs::Vector3{x, y, half});
     bottom[static_cast<std::size_t>(i)] = QVector3D(static_cast<float>(low.x), static_cast<float>(low.y), static_cast<float>(low.z));
     top[static_cast<std::size_t>(i)] = QVector3D(static_cast<float>(high.x), static_cast<float>(high.y), static_cast<float>(high.z));
   }
@@ -429,9 +429,9 @@ void SceneView::draw_cylinder(QPainter& painter, const msgs::Transform& transfor
   draw_face(painter, std::vector<QVector3D>(bottom.begin(), bottom.end()), fill, outline);
 }
 
-void SceneView::draw_yaw_arrow(QPainter& painter, const QVector3D& origin, const msgs::Quaternion& orientation,
+void SceneView::draw_yaw_arrow(QPainter& painter, const QVector3D& origin, const srf_engine::msgs::Quaternion& orientation,
                                double length, const QColor& color) const {
-  const auto yaw = tfmath::yaw_of(orientation);
+  const auto yaw = srf_engine::tfmath::yaw_of(orientation);
   const QVector3D tip = origin + QVector3D(static_cast<float>(std::cos(yaw) * length),
                                            static_cast<float>(std::sin(yaw) * length), 0.0F);
   draw_line(painter, origin, tip, color, 2.0);
@@ -486,12 +486,12 @@ void SceneView::draw_axes(QPainter& painter) const {
     if (!transform) {
       continue;
     }
-    const msgs::Transform& t = transform->transform;
+    const srf_engine::msgs::Transform& t = transform->transform;
     const QVector3D origin(static_cast<float>(t.translation.x), static_cast<float>(t.translation.y),
                            static_cast<float>(t.translation.z));
-    const msgs::Vector3 x = tfmath::rotate(t.rotation, {0.12, 0.0, 0.0});
-    const msgs::Vector3 y = tfmath::rotate(t.rotation, {0.0, 0.12, 0.0});
-    const msgs::Vector3 z = tfmath::rotate(t.rotation, {0.0, 0.0, 0.12});
+    const srf_engine::msgs::Vector3 x = srf_engine::tfmath::rotate(t.rotation, {0.12, 0.0, 0.0});
+    const srf_engine::msgs::Vector3 y = srf_engine::tfmath::rotate(t.rotation, {0.0, 0.12, 0.0});
+    const srf_engine::msgs::Vector3 z = srf_engine::tfmath::rotate(t.rotation, {0.0, 0.0, 0.12});
     draw_line(painter, origin, origin + QVector3D(static_cast<float>(x.x), static_cast<float>(x.y), static_cast<float>(x.z)),
               QColor(255, 90, 90, 200), 1.2);
     draw_line(painter, origin, origin + QVector3D(static_cast<float>(y.x), static_cast<float>(y.y), static_cast<float>(y.z)),
@@ -512,25 +512,25 @@ void SceneView::draw_joint_axes(QPainter& painter) const {
     if (!transform) {
       continue;
     }
-    const msgs::Transform& t = transform->transform;
+    const srf_engine::msgs::Transform& t = transform->transform;
     const QVector3D origin(static_cast<float>(t.translation.x), static_cast<float>(t.translation.y),
                            static_cast<float>(t.translation.z));
-    const msgs::Vector3 x = tfmath::rotate(t.rotation, {0.04, 0.0, 0.0});
-    const msgs::Vector3 y = tfmath::rotate(t.rotation, {0.0, 0.04, 0.0});
-    const msgs::Vector3 z = tfmath::rotate(t.rotation, {0.0, 0.0, 0.04});
+    const srf_engine::msgs::Vector3 x = srf_engine::tfmath::rotate(t.rotation, {0.04, 0.0, 0.0});
+    const srf_engine::msgs::Vector3 y = srf_engine::tfmath::rotate(t.rotation, {0.0, 0.04, 0.0});
+    const srf_engine::msgs::Vector3 z = srf_engine::tfmath::rotate(t.rotation, {0.0, 0.0, 0.04});
     draw_line(painter, origin, origin + QVector3D(x.x, x.y, x.z), QColor(255, 90, 90, 210), 1.4);
     draw_line(painter, origin, origin + QVector3D(y.x, y.y, y.z), QColor(90, 235, 120, 210), 1.4);
     draw_line(painter, origin, origin + QVector3D(z.x, z.y, z.z), QColor(110, 150, 255, 210), 1.4);
   }
 }
 
-void SceneView::draw_grid_image(QPainter& painter, const msgs::OccupancyGrid& grid, const QImage& image) const {
+void SceneView::draw_grid_image(QPainter& painter, const srf_engine::msgs::OccupancyGrid& grid, const QImage& image) const {
   const int width = static_cast<int>(grid.info.width);
   const int height = static_cast<int>(grid.info.height);
   if (image.isNull() || width <= 0 || height <= 0) {
     return;
   }
-  msgs::Transform frame_transform = tfmath::kIdentity;
+  srf_engine::msgs::Transform frame_transform = srf_engine::tfmath::kIdentity;
   if (grid.header.frame_id != model_.fixed_frame()) {
     const auto transform = model_.transform_in_fixed(grid.header.frame_id);
     if (!transform) {
@@ -543,10 +543,10 @@ void SceneView::draw_grid_image(QPainter& painter, const msgs::OccupancyGrid& gr
   const double oy = grid.info.origin.position.y;
   const double width_m = width * resolution;
   const double height_m = height * resolution;
-  const msgs::Quaternion origin_rotation = grid.info.origin.orientation;
+  const srf_engine::msgs::Quaternion origin_rotation = grid.info.origin.orientation;
   const auto to_fixed = [&](double x, double y) {
-    const msgs::Vector3 in_map = tfmath::apply(msgs::Transform{{ox, oy, 0.0}, origin_rotation}, msgs::Vector3{x, y, 0.0});
-    const msgs::Vector3 in_fixed = tfmath::apply(frame_transform, in_map);
+    const srf_engine::msgs::Vector3 in_map = srf_engine::tfmath::apply(srf_engine::msgs::Transform{{ox, oy, 0.0}, origin_rotation}, srf_engine::msgs::Vector3{x, y, 0.0});
+    const srf_engine::msgs::Vector3 in_fixed = srf_engine::tfmath::apply(frame_transform, in_map);
     return QVector3D(static_cast<float>(in_fixed.x), static_cast<float>(in_fixed.y), 0.002F);
   };
   // 이미지 row 0이 y=height_m이 되도록 뒤집어 그린다.
@@ -579,7 +579,7 @@ void SceneView::draw_map(QPainter& painter) const {
       grid->info.width == 0 || grid->info.height == 0) {
     return;
   }
-  msgs::Transform frame_transform = tfmath::kIdentity;
+  srf_engine::msgs::Transform frame_transform = srf_engine::tfmath::kIdentity;
   if (grid->header.frame_id != model_.fixed_frame()) {
     const auto transform = model_.transform_in_fixed(grid->header.frame_id);
     if (!transform) {
@@ -590,10 +590,10 @@ void SceneView::draw_map(QPainter& painter) const {
   const double resolution = grid->info.resolution;
   const double ox = grid->info.origin.position.x;
   const double oy = grid->info.origin.position.y;
-  const msgs::Quaternion origin_rotation = grid->info.origin.orientation;
+  const srf_engine::msgs::Quaternion origin_rotation = grid->info.origin.orientation;
   const auto to_fixed = [&](double x, double y) {
-    const msgs::Vector3 in_map = tfmath::apply(msgs::Transform{{ox, oy, 0.0}, origin_rotation}, msgs::Vector3{x, y, 0.0});
-    const msgs::Vector3 in_fixed = tfmath::apply(frame_transform, in_map);
+    const srf_engine::msgs::Vector3 in_map = srf_engine::tfmath::apply(srf_engine::msgs::Transform{{ox, oy, 0.0}, origin_rotation}, srf_engine::msgs::Vector3{x, y, 0.0});
+    const srf_engine::msgs::Vector3 in_fixed = srf_engine::tfmath::apply(frame_transform, in_map);
     return project(QVector3D(static_cast<float>(in_fixed.x), static_cast<float>(in_fixed.y), 0.01F));
   };
   const double width_m = grid->info.width * resolution;
@@ -654,8 +654,8 @@ void SceneView::draw_map(QPainter& painter) const {
   }
 }
 
-void SceneView::draw_costmap(QPainter& painter, const std::shared_ptr<const msgs::OccupancyGrid>& grid, QImage& image,
-                             std::shared_ptr<const msgs::OccupancyGrid>& cache, const char* label) const {
+void SceneView::draw_costmap(QPainter& painter, const std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& grid, QImage& image,
+                             std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& cache, const char* label) const {
   (void)label;
   if (!grid) {
     return;
@@ -699,7 +699,7 @@ std::optional<std::string> SceneView::resolve_mesh_path(const std::string& filen
   return std::nullopt;
 }
 
-const std::vector<std::array<QVector3D, 3>>* SceneView::load_mesh(const UrdfGeometry& geometry) {
+const std::vector<std::array<QVector3D, 3>>* SceneView::load_mesh(const srf_engine::UrdfGeometry& geometry) {
   auto cached = mesh_cache_.find(geometry.filename);
   if (cached != mesh_cache_.end()) {
     return &cached->second;
@@ -768,9 +768,9 @@ void SceneView::draw_robot(QPainter& painter) {
     if (!robot_ || robot_source_ != description->data) {
       robot_source_ = description->data;
       try {
-        robot_ = std::make_unique<UrdfRobot>(parse_urdf(robot_source_));
+        robot_ = std::make_unique<srf_engine::UrdfRobot>(srf_engine::parse_urdf(robot_source_));
         mesh_cache_.clear();
-      } catch (const UrdfError&) {
+      } catch (const srf_engine::UrdfError&) {
         robot_.reset();
       }
     }
@@ -793,15 +793,15 @@ void SceneView::draw_robot(QPainter& painter) {
       }
       bool drew_link = false;
       for (const auto& geometry : link.visuals) {
-        if (geometry.geometry.type == UrdfGeometryType::None) {
+        if (geometry.geometry.type == srf_engine::UrdfGeometryType::None) {
           continue;
         }
-        if (geometry.geometry.type == UrdfGeometryType::Mesh) {
+        if (geometry.geometry.type == srf_engine::UrdfGeometryType::Mesh) {
           const auto* triangles = load_mesh(geometry.geometry);
           if (triangles == nullptr || triangles->empty()) {
             continue;
           }
-          const msgs::Transform transform = tfmath::compose(link_tf->transform, origin_transform(geometry));
+          const srf_engine::msgs::Transform transform = tfmath::compose(link_tf->transform, origin_transform(geometry));
           QColor base = link_color(link.name);
           if (!geometry.material.empty()) {
             const auto material = robot_->materials.find(geometry.material);
@@ -1679,4 +1679,4 @@ void SceneView::publish_teleop() {
   }
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

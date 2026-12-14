@@ -10,7 +10,7 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 
 # srf engine: from the parent project, or a srf-engine checkout (default: next to srf-viz).
-if(NOT TARGET srf::core)
+if(NOT TARGET srf_engine::srf_engine)
   set(SRF_ENGINE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../srf-engine" CACHE PATH "srf-engine checkout (fetched from GitHub when missing)")
   set(SRF_ENGINE_GIT_TAG "main" CACHE STRING "srf-engine branch or tag to fetch when there is no checkout")
   set(_srf_viz_tests ${SRF_BUILD_TESTS})
@@ -34,7 +34,7 @@ option(SRF_BUILD_TESTS "Build srf-viz tests" ${PROJECT_IS_TOP_LEVEL})
 set(SRF_VIZ_INCLUDE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
 
 # ---------------------------------------------------------------------------
-# Qt viewer (srf::viz + built-in panels srf::viz_plugins + srf_viz_app)
+# Qt viewer (srf_viz::qt + built-in panels srf_viz::qt_plugins + srf_viz_app)
 if(SRF_BUILD_VIZ)
   find_package(Qt6 6.4 QUIET COMPONENTS Core Gui Widgets)
   if(NOT Qt6_FOUND)
@@ -49,57 +49,57 @@ if(SRF_BUILD_VIZ)
       endif()
     endif()
 
-    add_library(srf_viz STATIC
+    add_library(srf_viz_qt STATIC
       src/qt/viz_model.cpp
       src/qt/viz_window.cpp
       src/qt/viz.cpp
       src/qt/viz_cli.cpp
       src/qt/map_view.cpp
       src/qt/scene_view.cpp
-      include/srf/viz/viz_model.hpp
-      include/srf/viz/viz_window.hpp
-      include/srf/viz/viz.hpp
-      include/srf/viz/viz_cli.hpp
-      include/srf/viz/map_view.hpp
-      include/srf/viz/scene_view.hpp
-      include/srf/viz/key_bindings.hpp
-      include/srf/viz/costmap_color.hpp)
-    add_library(srf::viz ALIAS srf_viz)
-    set_target_properties(srf_viz PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
-    target_include_directories(srf_viz PUBLIC ${SRF_VIZ_INCLUDE})
-    target_link_libraries(srf_viz PUBLIC srf::core Qt6::Core Qt6::Gui Qt6::Widgets)
-    target_compile_options(srf_viz PRIVATE -Wall -Wextra -Wpedantic)
+      include/srf_viz/qt/viz_model.hpp
+      include/srf_viz/qt/viz_window.hpp
+      include/srf_viz/qt/viz.hpp
+      include/srf_viz/qt/viz_cli.hpp
+      include/srf_viz/qt/map_view.hpp
+      include/srf_viz/qt/scene_view.hpp
+      include/srf_viz/qt/key_bindings.hpp
+      include/srf_viz/qt/costmap_color.hpp)
+    add_library(srf_viz::qt ALIAS srf_viz_qt)
+    set_target_properties(srf_viz_qt PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
+    target_include_directories(srf_viz_qt PUBLIC ${SRF_VIZ_INCLUDE})
+    target_link_libraries(srf_viz_qt PUBLIC srf_engine::srf_engine Qt6::Core Qt6::Gui Qt6::Widgets)
+    target_compile_options(srf_viz_qt PRIVATE -Wall -Wextra -Wpedantic)
 
     # Built-in panels, split out of VizWindow as plugins.
-    add_library(srf_viz_plugins STATIC
+    add_library(srf_viz_qt_plugins STATIC
       src/qt/plugins/teleop_plugin.cpp
       src/qt/plugins/resources_plugin.cpp
       src/qt/plugins/registry.cpp
-      include/srf/viz/plugins/registry.hpp
-      include/srf/viz/plugins/teleop_plugin.hpp
-      include/srf/viz/plugins/resources_plugin.hpp)
-    add_library(srf::viz_plugins ALIAS srf_viz_plugins)
-    set_target_properties(srf_viz_plugins PROPERTIES AUTOMOC ON)
-    target_include_directories(srf_viz_plugins PUBLIC ${SRF_VIZ_INCLUDE})
-    target_link_libraries(srf_viz_plugins PUBLIC srf::viz)
-    target_compile_options(srf_viz_plugins PRIVATE -Wall -Wextra -Wpedantic)
+      include/srf_viz/qt/plugins/registry.hpp
+      include/srf_viz/qt/plugins/teleop_plugin.hpp
+      include/srf_viz/qt/plugins/resources_plugin.hpp)
+    add_library(srf_viz::qt_plugins ALIAS srf_viz_qt_plugins)
+    set_target_properties(srf_viz_qt_plugins PROPERTIES AUTOMOC ON)
+    target_include_directories(srf_viz_qt_plugins PUBLIC ${SRF_VIZ_INCLUDE})
+    target_link_libraries(srf_viz_qt_plugins PUBLIC srf_viz::qt)
+    target_compile_options(srf_viz_qt_plugins PRIVATE -Wall -Wextra -Wpedantic)
 
     # Stand-alone viewer: an empty grid with the built-in panels, to try the viewer itself.
     add_executable(srf_viz_app apps/qt/main.cpp)
     set_target_properties(srf_viz_app PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qt")
-    target_link_libraries(srf_viz_app PRIVATE srf::viz srf::viz_plugins)
+    target_link_libraries(srf_viz_app PRIVATE srf_viz::qt srf_viz::qt_plugins)
 
     # Project viewer plugins / app (e.g. default-ws/viz/qt): the project brings its own main.
     set(SRF_VIZ_PROJECT_DIR "" CACHE PATH "Optional project-specific Qt viewer plugin/app directory")
     if(SRF_VIZ_PROJECT_DIR)
       add_subdirectory(${SRF_VIZ_PROJECT_DIR} ${CMAKE_CURRENT_BINARY_DIR}/qt/project)
     endif()
-    install(TARGETS srf_viz srf_viz_plugins ARCHIVE DESTINATION lib)
+    install(TARGETS srf_viz_qt srf_viz_qt_plugins ARCHIVE DESTINATION lib)
   endif()
 endif()
 
 # ---------------------------------------------------------------------------
-# Web viewer gateway (srf::viz_web + srf_viz_web) — serves www/ and relays topics over WebSocket.
+# Web viewer gateway (srf_viz::web + srf_viz_web) — serves www/ and relays topics over WebSocket.
 if(SRF_BUILD_VIZ_WEB)
   find_package(Threads REQUIRED)
   add_library(srf_viz_web_core STATIC
@@ -110,21 +110,21 @@ if(SRF_BUILD_VIZ_WEB)
     src/web/http_server.cpp
     src/web/web_rpc.cpp
     src/web/websocket.cpp)
-  add_library(srf::viz_web ALIAS srf_viz_web_core)
+  add_library(srf_viz::web ALIAS srf_viz_web_core)
   target_include_directories(srf_viz_web_core PUBLIC ${SRF_VIZ_INCLUDE})
-  target_link_libraries(srf_viz_web_core PUBLIC Threads::Threads srf::core)
+  target_link_libraries(srf_viz_web_core PUBLIC Threads::Threads srf_engine::srf_engine)
   target_compile_definitions(srf_viz_web_core PUBLIC SRF_VIZ_WEB_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/www")
   target_compile_options(srf_viz_web_core PRIVATE -Wall -Wextra -Wpedantic)
 
   # Core web viewer: the gateway with the built-in panels only.
   add_executable(srf_viz_web apps/web/main.cpp)
-  target_link_libraries(srf_viz_web PRIVATE srf::viz_web)
+  target_link_libraries(srf_viz_web PRIVATE srf_viz::web)
   target_compile_options(srf_viz_web PRIVATE -Wall -Wextra -Wpedantic)
   set_target_properties(srf_viz_web PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/web")
 
   if(SRF_BUILD_TESTS)
     add_executable(srf_viz_web_tests tests/test_web.cpp)
-    target_link_libraries(srf_viz_web_tests PRIVATE srf::viz_web)
+    target_link_libraries(srf_viz_web_tests PRIVATE srf_viz::web)
     add_test(NAME srf_viz_web_tests COMMAND srf_viz_web_tests)
   endif()
 
@@ -155,9 +155,9 @@ if(SRF_BUILD_VIZ_TUI)
   endif()
 
   add_library(srf_viz_tui_core STATIC src/tui/viz_tui.cpp)
-  add_library(srf::viz_tui ALIAS srf_viz_tui_core)
+  add_library(srf_viz::tui ALIAS srf_viz_tui_core)
   target_include_directories(srf_viz_tui_core PUBLIC ${SRF_VIZ_INCLUDE})
-  target_link_libraries(srf_viz_tui_core PUBLIC srf::core ftxui::component ftxui::dom ftxui::screen)
+  target_link_libraries(srf_viz_tui_core PUBLIC srf_engine::srf_engine ftxui::component ftxui::dom ftxui::screen)
   target_compile_options(srf_viz_tui_core PRIVATE -Wall -Wextra -Wpedantic)
 
   # Built-in tabs (topics, teleop, log, resources)
@@ -167,17 +167,17 @@ if(SRF_BUILD_VIZ_TUI)
     src/tui/plugins/log_plugin.cpp
     src/tui/plugins/resources_plugin.cpp
     src/tui/plugins/registry.cpp)
-  add_library(srf::viz_tui_plugins ALIAS srf_viz_tui_plugins)
-  target_link_libraries(srf_viz_tui_plugins PUBLIC srf::viz_tui)
+  add_library(srf_viz::tui_plugins ALIAS srf_viz_tui_plugins)
+  target_link_libraries(srf_viz_tui_plugins PUBLIC srf_viz::tui)
   target_compile_options(srf_viz_tui_plugins PRIVATE -Wall -Wextra -Wpedantic)
 
   add_executable(srf_viz_tui apps/tui/main.cpp)
   set_target_properties(srf_viz_tui PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tui")
-  target_link_libraries(srf_viz_tui PRIVATE srf::viz_tui_plugins)
+  target_link_libraries(srf_viz_tui PRIVATE srf_viz::tui_plugins)
 
   if(SRF_BUILD_TESTS)
     add_executable(srf_viz_tui_tests tests/test_tui.cpp)
-    target_link_libraries(srf_viz_tui_tests PRIVATE srf::viz_tui_plugins)
+    target_link_libraries(srf_viz_tui_tests PRIVATE srf_viz::tui_plugins)
     add_test(NAME srf_viz_tui_tests COMMAND srf_viz_tui_tests)
   endif()
 

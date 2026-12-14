@@ -1,13 +1,13 @@
-#include "srf/viz_web/context_link.hpp"
+#include "srf_viz/web/context_link.hpp"
 
 #include <chrono>
 #include <map>
 #include <utility>
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 struct ContextLink::Impl {
-  explicit Impl(Context& context_value) : context(context_value) {}
+  explicit Impl(srf_engine::Context& context_value) : context(context_value) {}
   ~Impl() { shutdown(); }
 
   void start() {
@@ -20,13 +20,13 @@ struct ContextLink::Impl {
   }
 
   bool subscribe(const TopicSpec& topic) {
-    const auto* codec = net::find_topic_type(topic.kind);
+    const auto* codec = srf_engine::net::find_topic_type(topic.kind);
     if (codec == nullptr || topic.name.empty() || subscriptions.count(topic.name) != 0) {
       return false;
     }
     try {
       const std::string name = topic.name;
-      const net::Kind kind = topic.kind;
+      const srf_engine::net::Kind kind = topic.kind;
       auto subscription = codec->subscribe(
           context.topics(), name,
           [this, name, kind, codec](const void* message) {
@@ -41,9 +41,9 @@ struct ContextLink::Impl {
             if (!handler) {
               return;
             }
-            net::RpcWriter writer;
+            srf_engine::net::RpcWriter writer;
             codec->encode(writer, message);
-            handler(net::Frame{net::kFrameTopic, name, kind, std::move(writer.data)});
+            handler(srf_engine::net::Frame{srf_engine::net::kFrameTopic, name, kind, std::move(writer.data)});
           },
           topic.qos);
       subscriptions.emplace(name, std::move(subscription));
@@ -134,11 +134,11 @@ struct ContextLink::Impl {
     }
   }
 
-  bool send(const net::Frame& frame) {
-    if (frame.type != net::kFramePublish) {
+  bool send(const srf_engine::net::Frame& frame) {
+    if (frame.type != srf_engine::net::kFramePublish) {
       return false;
     }
-    const auto* codec = net::find_topic_type(frame.kind);
+    const auto* codec = srf_engine::net::find_topic_type(frame.kind);
     if (codec == nullptr) {
       return false;
     }
@@ -147,13 +147,13 @@ struct ContextLink::Impl {
       return false;
     }
     // 문자열 (터미널 입력 같은 명령) 은 버리지 않는다 — KEEP_LAST 면 선이 막힐 때 오래된 것부터 버려 글자가 빠진다
-    const QoS qos = frame.kind == net::Kind::Twist ? QOS_COMMAND : frame.kind == net::Kind::String ? QOS_KEEP_ALL : QOS_DEFAULT;
+    const srf_engine::QoS qos = frame.kind == srf_engine::net::Kind::Twist ? srf_engine::QOS_COMMAND : frame.kind == srf_engine::net::Kind::String ? srf_engine::QOS_KEEP_ALL : srf_engine::QOS_DEFAULT;
     codec->publish(context.topics(), frame.topic, message, qos);
     return true;
   }
 
-  Context& context;
-  std::map<std::string, std::shared_ptr<detail::SubscriptionBase>> subscriptions;
+  srf_engine::Context& context;
+  std::map<std::string, std::shared_ptr<srf_engine::detail::SubscriptionBase>> subscriptions;
   std::mutex handler_mutex;
   FrameHandler frame_handler;
   StatusHandler status_handler;
@@ -163,7 +163,7 @@ struct ContextLink::Impl {
   std::thread status_thread;
 };
 
-ContextLink::ContextLink(Context& context) : impl_(std::make_unique<Impl>(context)) {}
+ContextLink::ContextLink(srf_engine::Context& context) : impl_(std::make_unique<Impl>(context)) {}
 ContextLink::~ContextLink() { shutdown(); }
 
 void ContextLink::set_frame_handler(FrameHandler handler) {
@@ -197,6 +197,6 @@ bool ContextLink::connected() const { return impl_ && impl_->connected(); }
 
 std::string ContextLink::endpoint() const { return impl_ ? impl_->endpoint() : std::string{}; }
 
-bool ContextLink::send(const net::Frame& frame) { return impl_ && impl_->send(frame); }
+bool ContextLink::send(const srf_engine::net::Frame& frame) { return impl_ && impl_->send(frame); }
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

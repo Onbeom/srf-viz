@@ -1,4 +1,4 @@
-#include "srf/viz/viz.hpp"
+#include "srf_viz/qt/viz.hpp"
 
 #include <QApplication>
 #include <QTimer>
@@ -6,9 +6,9 @@
 #include <cstdio>
 #include <utility>
 
-#include "srf/viz/viz_window.hpp"
+#include "srf_viz/qt/viz_window.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 namespace {
 
@@ -35,8 +35,8 @@ ServerAddress parse_server(const std::string& text) {
 
 }  // namespace
 
-net::PeerNetworkOptions peer_network_options(const VizOptions& options) {
-  net::PeerNetworkOptions network;
+srf_engine::net::PeerNetworkOptions peer_network_options(const VizOptions& options) {
+  srf_engine::net::PeerNetworkOptions network;
   network.name = "srf_viz";
   network.token = options.token;
   if (!options.server.empty()) {
@@ -46,7 +46,7 @@ net::PeerNetworkOptions peer_network_options(const VizOptions& options) {
   return network;
 }
 
-Viz::Viz(Context& context, VizOptions options, VizPluginRegistry registry)
+Viz::Viz(srf_engine::Context& context, VizOptions options, VizPluginRegistry registry)
     : context_(&context), options_(std::move(options)), registry_(std::move(registry)) {}
 
 Viz::~Viz() {
@@ -123,4 +123,4 @@ int Viz::run() {
   return QApplication::exec();
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

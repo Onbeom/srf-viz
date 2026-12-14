@@ -1,4 +1,4 @@
-#include "srf/viz/viz_window.hpp"
+#include "srf_viz/qt/viz_window.hpp"
 
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
@@ -40,14 +40,14 @@
 #include <utility>
 #include <vector>
 
-#include "srf/tf/math.hpp"
-#include "srf/viz/key_bindings.hpp"
-#include "srf/urdf.hpp"
-#include "srf/viz/map_view.hpp"
-#include "srf/msgs.hpp"
-#include "srf/qos.hpp"
+#include "srf_engine/tf/math.hpp"
+#include "srf_viz/qt/key_bindings.hpp"
+#include "srf_engine/urdf.hpp"
+#include "srf_viz/qt/map_view.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/qos.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 namespace {
 
@@ -92,7 +92,7 @@ constexpr ToggleSpec kToggles[] = {
 
 }  // namespace
 
-VizWindow::VizWindow(Context& context, QWidget* parent) : QMainWindow(parent), model_(context) {
+VizWindow::VizWindow(srf_engine::Context& context, QWidget* parent) : QMainWindow(parent), model_(context) {
   setWindowTitle("srf viz");
   resize(1440, 860);
   setStyleSheet(kStyle);
@@ -511,4 +511,4 @@ bool VizWindow::save_screenshot(const QString& path) {
   return pixmap.save(path);
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

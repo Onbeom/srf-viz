@@ -1,4 +1,4 @@
-#include "srf/viz_tui/viz_tui.hpp"
+#include "srf_viz/tui/viz_tui.hpp"
 
 #include <ftxui/component/component.hpp>
 #include <ftxui/component/screen_interactive.hpp>
@@ -10,20 +10,20 @@
 #include <sstream>
 #include <thread>
 
-#include "srf/context.hpp"
-#include "srf/node.hpp"
-#include "srf/util/args.hpp"
-#include "srf/util/strings.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_engine/util/args.hpp"
+#include "srf_engine/util/strings.hpp"
 
-namespace srf::viz_tui {
+namespace srf_viz::tui {
 
 namespace {
 
 class Host final : public TuiHost {
  public:
-  explicit Host(Context& context) : context_(context), node_(context, "viz_tui") {}
-  Context& context() override { return context_; }
-  Node& node() override { return node_; }
+  explicit Host(srf_engine::Context& context) : context_(context), node_(context, "viz_tui") {}
+  srf_engine::Context& context() override { return context_; }
+  srf_engine::Node& node() override { return node_; }
   void add_tab(const std::string& title, ftxui::Component tab) override {
     titles.push_back(title);
     tabs.push_back(std::move(tab));
@@ -33,14 +33,14 @@ class Host final : public TuiHost {
   ftxui::Components tabs;
 
  private:
-  Context& context_;
-  Node node_;
+  srf_engine::Context& context_;
+  srf_engine::Node node_;
 };
 
 // 탭이 먼저 키를 받고, 탭이 안 쓴 키만 전역(q, 1~9)으로 처리한다.
 class Shell final : public ftxui::ComponentBase {
  public:
-  Shell(Host& host, Context& context, std::string robot, std::function<void()> quit)
+  Shell(Host& host, srf_engine::Context& context, std::string robot, std::function<void()> quit)
       : host_(host), context_(context), robot_(std::move(robot)), quit_(std::move(quit)) {
     bar_ = ftxui::Toggle(&host_.titles, &selected_);
     Add(ftxui::Container::Vertical({bar_, ftxui::Container::Tab(host_.tabs, &selected_)}));
@@ -80,7 +80,7 @@ class Shell final : public ftxui::ComponentBase {
 
  private:
   Host& host_;
-  Context& context_;
+  srf_engine::Context& context_;
   std::string robot_;
   std::function<void()> quit_;
   ftxui::Component bar_;
@@ -92,7 +92,7 @@ class Shell final : public ftxui::ComponentBase {
 bool parse_viz_tui_options(int argc, char** argv, VizTuiOptions& options, bool& help, std::string& error) {
   help = false;
   try {
-    const srf::Args args(argc, argv);
+    const srf_engine::Args args(argc, argv);
     if (args.help()) {
       std::printf(
           "usage: %s [--robot HOST:PORT] [--token TOKEN] [--plugins a,b]\n"
@@ -105,7 +105,7 @@ bool parse_viz_tui_options(int argc, char** argv, VizTuiOptions& options, bool& 
       const std::size_t colon = robot->rfind(':');
       options.robot_host = robot->substr(0, colon);
       if (colon != std::string::npos) {
-        const long long port = srf::strings::to_int(robot->substr(colon + 1)).value_or(0);
+        const long long port = srf_engine::strings::to_int(robot->substr(colon + 1)).value_or(0);
         if (port <= 0 || port > 65535) {
           error = "--robot 포트가 잘못됐다: " + *robot;
           return false;
@@ -116,8 +116,8 @@ bool parse_viz_tui_options(int argc, char** argv, VizTuiOptions& options, bool& 
     options.token = args.get("--token", options.token);
     if (const auto plugins = args.value("--plugins")) {
       options.plugins.clear();
-      for (const auto& id : srf::strings::split(*plugins, ',')) {
-        if (const auto name = srf::strings::trim(id); !name.empty()) options.plugins.push_back(name);
+      for (const auto& id : srf_engine::strings::split(*plugins, ',')) {
+        if (const auto name = srf_engine::strings::trim(id); !name.empty()) options.plugins.push_back(name);
       }
     }
     for (const auto& list : {args.unknown(), args.positional()}) {
@@ -133,7 +133,7 @@ bool parse_viz_tui_options(int argc, char** argv, VizTuiOptions& options, bool& 
   return true;
 }
 
-VizTui::VizTui(VizTuiOptions options, TuiPluginRegistry registry, Context& context)
+VizTui::VizTui(VizTuiOptions options, TuiPluginRegistry registry, srf_engine::Context& context)
     : options_(std::move(options)), registry_(std::move(registry)), context_(context) {}
 
 int VizTui::run() {
@@ -180,4 +180,4 @@ int VizTui::run() {
   return 0;
 }
 
-}  // namespace srf::viz_tui
+}  // namespace srf_viz::tui

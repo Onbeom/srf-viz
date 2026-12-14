@@ -2,14 +2,14 @@
 
 #include <QObject>
 
-#include "srf/viz/viz_plugin.hpp"
+#include "srf_viz/qt/viz_plugin.hpp"
 
 class QDockWidget;
 class QLabel;
 class QProgressBar;
 class QTimer;
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 // 장비 자원 플러그인: CPU · 코어별 · RAM · swap · GPU · 온도 · 이 프로세스 (ResourceMonitor 노드가 diagnostics 로 낸다).
 class ResourcesPlugin final : public QObject, public VizPlugin {
@@ -40,4 +40,4 @@ class ResourcesPlugin final : public QObject, public VizPlugin {
   bool active_ = false;
 };
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

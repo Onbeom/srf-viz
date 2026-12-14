@@ -1,5 +1,5 @@
-#include "srf/util/strings.hpp"
-#include "srf/viz_web/http_server.hpp"
+#include "srf_engine/util/strings.hpp"
+#include "srf_viz/web/http_server.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -24,14 +24,14 @@
 #include <stdexcept>
 #include <utility>
 
-#include "srf/net/net_protocol.hpp"
-#include "srf/viz_web/websocket.hpp"
+#include "srf_engine/net/net_protocol.hpp"
+#include "srf_viz/web/websocket.hpp"
 
 #ifndef MSG_NOSIGNAL
 #define MSG_NOSIGNAL 0
 #endif
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 namespace {
 
@@ -54,7 +54,7 @@ bool send_all(int fd, const std::uint8_t* data, std::size_t size) {
 }
 
 std::optional<std::string> frame_topic(const std::vector<std::uint8_t>& body) {
-  return net::frame_topic(body);
+  return srf_engine::net::frame_topic(body);
 }
 
 // 표시용 고주기 토픽: 브라우저 큐에 같은 토픽이 이미 있으면 최신 프레임으로 교체한다.
@@ -384,11 +384,11 @@ void HttpServer::handle_client(int fd) {
     if (colon == std::string::npos) {
       continue;
     }
-    headers[srf::strings::lower(srf::strings::trim(line.substr(0, colon)))] = srf::strings::trim(line.substr(colon + 1));
+    headers[srf_engine::strings::lower(srf_engine::strings::trim(line.substr(0, colon)))] = srf_engine::strings::trim(line.substr(colon + 1));
   }
 
   const bool websocket = headers.find("sec-websocket-key") != headers.end() &&
-                         srf::strings::lower(headers["upgrade"]).find("websocket") != std::string::npos;
+                         srf_engine::strings::lower(headers["upgrade"]).find("websocket") != std::string::npos;
   if (websocket) {
     const std::string key = headers["sec-websocket-key"];
     const std::string accept = websocket_accept(key);
@@ -445,7 +445,7 @@ void HttpServer::handle_client(int fd) {
         continue;
       }
       if (opcode == 0x2) {
-        if (const auto frame = net::decode_body(payload)) {
+        if (const auto frame = srf_engine::net::decode_body(payload)) {
           if (send_frame_) {
             send_frame_(*frame);
           }
@@ -588,4 +588,4 @@ void HttpServer::clear_cache() {
   cache_.clear();
 }
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

@@ -1,20 +1,20 @@
-#include "srf/viz/viz_cli.hpp"
+#include "srf_viz/qt/viz_cli.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <vector>
 
-#include "srf/util/args.hpp"
-#include "srf/util/strings.hpp"
+#include "srf_engine/util/args.hpp"
+#include "srf_engine/util/strings.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 namespace {
 
 std::vector<std::string> split_list(const std::string& text) {
   std::vector<std::string> result;
-  for (const auto& item : srf::strings::split(text, ',')) {
-    if (const auto name = srf::strings::trim(item); !name.empty()) result.push_back(name);
+  for (const auto& item : srf_engine::strings::split(text, ',')) {
+    if (const auto name = srf_engine::strings::trim(item); !name.empty()) result.push_back(name);
   }
   return result;
 }
@@ -60,7 +60,7 @@ bool parse_viz_options(int argc, char** argv, const VizCliDefaults& defaults, Vi
 
   // 앱 전용 플래그는 각 앱이 따로 처리하므로 모르는 인자는 무시한다.
   try {
-    const srf::Args args(argc, argv);
+    const srf_engine::Args args(argc, argv);
     if (args.flag("--help")) {
       print_usage(program, defaults);
       help = true;
@@ -98,4 +98,4 @@ bool parse_viz_options(int argc, char** argv, const VizCliDefaults& defaults, Vi
   return true;
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

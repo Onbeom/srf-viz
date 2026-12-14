@@ -1,4 +1,4 @@
-#include "srf/viz/map_view.hpp"
+#include "srf_viz/qt/map_view.hpp"
 
 #include <QFocusEvent>
 #include <QKeyEvent>
@@ -17,12 +17,12 @@
 #include <string>
 #include <vector>
 
-#include "srf/tf/math.hpp"
-#include "srf/viz/costmap_color.hpp"
-#include "srf/viz/key_bindings.hpp"
-#include "srf/tf/tf.hpp"
+#include "srf_engine/tf/math.hpp"
+#include "srf_viz/qt/costmap_color.hpp"
+#include "srf_viz/qt/key_bindings.hpp"
+#include "srf_engine/tf/tf.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 MapView2D::MapView2D(VizModel& model, QWidget* parent) : QWidget(parent), model_(model) {
   setMinimumSize(180, 150);
@@ -159,8 +159,8 @@ void MapView2D::rebuild_image() {
   }
 }
 
-void MapView2D::draw_costmap(QPainter& painter, const std::shared_ptr<const msgs::OccupancyGrid>& grid,
-                             QImage& image, std::shared_ptr<const msgs::OccupancyGrid>& cache) {
+void MapView2D::draw_costmap(QPainter& painter, const std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& grid,
+                             QImage& image, std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& cache) {
   if (!grid || grid->info.width == 0 || grid->info.height == 0 ||
       grid->data.size() != static_cast<std::size_t>(grid->info.width) * grid->info.height) {
     return;
@@ -249,10 +249,10 @@ void MapView2D::paintEvent(QPaintEvent* event) {
     draw_costmap(painter, model_.local_costmap(), local_costmap_image_, local_costmap_cache_);
   }
 
-  const auto tf = [&](const std::string& target_frame, const std::string& source_frame) -> std::optional<msgs::TransformStamped> {
+  const auto tf = [&](const std::string& target_frame, const std::string& source_frame) -> std::optional<srf_engine::msgs::TransformStamped> {
     try {
       return model_.tf_buffer().lookup_transform(target_frame, source_frame);
-    } catch (const TransformException&) {
+    } catch (const srf_engine::TransformException&) {
       return std::nullopt;
     }
   };
@@ -270,7 +270,7 @@ void MapView2D::paintEvent(QPaintEvent* event) {
       }
       const double x = transform->transform.translation.x;
       const double y = transform->transform.translation.y;
-      const double yaw = tfmath::yaw_of(transform->transform.rotation);
+      const double yaw = srf_engine::tfmath::yaw_of(transform->transform.rotation);
       const QPointF origin = to_screen(x, y);
       if (origin.x() < -20.0 || origin.y() < -20.0 || origin.x() > width() + 20.0 || origin.y() > height() + 20.0) {
         continue;
@@ -290,13 +290,13 @@ void MapView2D::paintEvent(QPaintEvent* event) {
   }
 
   // 계획 경로들 (map 좌표)
-  const auto draw_path = [&](const std::shared_ptr<const msgs::Path>& path, const QColor& color) {
+  const auto draw_path = [&](const std::shared_ptr<const srf_engine::msgs::Path>& path, const QColor& color) {
     if (!path || path->poses.empty()) {
       return;
     }
     std::vector<QPointF> points;
     points.reserve(path->poses.size());
-    std::optional<msgs::TransformStamped> transform;
+    std::optional<srf_engine::msgs::TransformStamped> transform;
     if (!path->header.frame_id.empty() && path->header.frame_id != "map") {
       transform = tf("map", path->header.frame_id);
       if (!transform) {
@@ -305,14 +305,14 @@ void MapView2D::paintEvent(QPaintEvent* event) {
     }
     std::vector<std::tuple<double, double, double>> world;
     world.reserve(path->poses.size());
-    const double yaw_offset = transform ? tfmath::yaw_of(transform->transform.rotation) : 0.0;
+    const double yaw_offset = transform ? srf_engine::tfmath::yaw_of(transform->transform.rotation) : 0.0;
     for (const auto& pose : path->poses) {
-      msgs::Vector3 p{pose.pose.position.x, pose.pose.position.y, 0.0};
+      srf_engine::msgs::Vector3 p{pose.pose.position.x, pose.pose.position.y, 0.0};
       if (transform) {
-        p = tfmath::apply(transform->transform, p);
+        p = srf_engine::tfmath::apply(transform->transform, p);
       }
       points.push_back(to_screen(p.x, p.y));
-      world.emplace_back(p.x, p.y, tfmath::yaw_of(pose.pose.orientation) + yaw_offset);
+      world.emplace_back(p.x, p.y, srf_engine::tfmath::yaw_of(pose.pose.orientation) + yaw_offset);
     }
     painter.setPen(QPen(color, 1.5));
     painter.setBrush(Qt::NoBrush);
@@ -358,7 +358,7 @@ void MapView2D::paintEvent(QPaintEvent* event) {
   // 스캔
   if (const auto scan = model_.scan()) {
     if (const auto sensor = tf("map", scan->header.frame_id)) {
-      const double yaw = tfmath::yaw_of(sensor->transform.rotation);
+      const double yaw = srf_engine::tfmath::yaw_of(sensor->transform.rotation);
       const double sx = sensor->transform.translation.x;
       const double sy = sensor->transform.translation.y;
       const double c = std::cos(yaw);
@@ -417,7 +417,7 @@ void MapView2D::paintEvent(QPaintEvent* event) {
   }
 
   // /odom, EKF filtered 궤적 화살표 (map 기준)
-  const auto draw_odom_arrow = [&](const std::shared_ptr<const msgs::Odometry>& message, const QColor& color,
+  const auto draw_odom_arrow = [&](const std::shared_ptr<const srf_engine::msgs::Odometry>& message, const QColor& color,
                                    const char* name) {
     if (!message) {
       return;
@@ -426,13 +426,13 @@ void MapView2D::paintEvent(QPaintEvent* event) {
     if (!frame_transform) {
       return;
     }
-    const msgs::Transform local{{message->pose.pose.position.x, message->pose.pose.position.y,
+    const srf_engine::msgs::Transform local{{message->pose.pose.position.x, message->pose.pose.position.y,
                                  message->pose.pose.position.z},
                                 message->pose.pose.orientation};
-    const msgs::Transform composed = tfmath::compose(frame_transform->transform, local);
+    const srf_engine::msgs::Transform composed = srf_engine::tfmath::compose(frame_transform->transform, local);
     const double x = composed.translation.x;
     const double y = composed.translation.y;
-    const double yaw = tfmath::yaw_of(composed.rotation);
+    const double yaw = srf_engine::tfmath::yaw_of(composed.rotation);
     const QPointF origin = to_screen(x, y);
     const QPointF end = to_screen(x + std::cos(yaw) * 0.36, y + std::sin(yaw) * 0.36);
     painter.setPen(QPen(color, 2.0));
@@ -452,7 +452,7 @@ void MapView2D::paintEvent(QPaintEvent* event) {
 
   // 로봇 (base_footprint)
   if (const auto robot = tf("map", "base_footprint")) {
-    const double yaw = tfmath::yaw_of(robot->transform.rotation);
+    const double yaw = srf_engine::tfmath::yaw_of(robot->transform.rotation);
     const double x = robot->transform.translation.x;
     const double y = robot->transform.translation.y;
     const double c = std::cos(yaw);
@@ -615,4 +615,4 @@ void MapView2D::wheelEvent(QWheelEvent* event) {
   update();
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

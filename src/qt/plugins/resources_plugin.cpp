@@ -1,4 +1,4 @@
-#include "srf/viz/plugins/resources_plugin.hpp"
+#include "srf_viz/qt/plugins/resources_plugin.hpp"
 
 #include <QDockWidget>
 #include <QGridLayout>
@@ -10,11 +10,11 @@
 
 #include <algorithm>
 
-#include "srf/nodes/resource_monitor.hpp"
-#include "srf/viz/viz_model.hpp"
-#include "srf/viz/viz_window.hpp"
+#include "srf_engine/nodes/resource_monitor.hpp"
+#include "srf_viz/qt/viz_model.hpp"
+#include "srf_viz/qt/viz_window.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 namespace {
 
@@ -153,4 +153,4 @@ void ResourcesPlugin::refresh() {
   detail_->setText(detail.join(" · "));
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

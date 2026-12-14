@@ -9,11 +9,11 @@
 #include <thread>
 #include <vector>
 
-#include "srf/context.hpp"
-#include "srf/net/topic_codec.hpp"
-#include "srf/qos.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_engine/net/topic_codec.hpp"
+#include "srf_engine/qos.hpp"
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 // 브라우저 프레임 프로토콜과 로컬 Context 토픽을 잇는 웹 Viz 전용 브리지.
 // 어떤 토픽을 브라우저로 보낼지는 subscribe()로 VizWeb/플러그인이 정한다.
@@ -22,14 +22,14 @@ class ContextLink {
  public:
   struct TopicSpec {
     std::string name;
-    net::Kind kind = net::Kind::String;
-    QoS qos = QOS_DEFAULT;
+    srf_engine::net::Kind kind = srf_engine::net::Kind::String;
+    srf_engine::QoS qos = srf_engine::QOS_DEFAULT;
   };
 
-  using FrameHandler = std::function<void(const net::Frame&)>;
+  using FrameHandler = std::function<void(const srf_engine::net::Frame&)>;
   using StatusHandler = std::function<void(bool)>;
 
-  explicit ContextLink(Context& context);
+  explicit ContextLink(srf_engine::Context& context);
   ~ContextLink();
 
   ContextLink(const ContextLink&) = delete;
@@ -46,11 +46,11 @@ class ContextLink {
 
   [[nodiscard]] bool connected() const;
   [[nodiscard]] std::string endpoint() const;
-  [[nodiscard]] bool send(const net::Frame& frame);
+  [[nodiscard]] bool send(const srf_engine::net::Frame& frame);
 
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

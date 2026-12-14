@@ -1,14 +1,14 @@
-#include "srf/viz_web/viz_web_plugins.hpp"
+#include "srf_viz/web/viz_web_plugins.hpp"
 
-#include "srf/util/json.hpp"
+#include "srf_engine/util/json.hpp"
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 std::string manifest_json(const std::vector<std::unique_ptr<IVizWebPlugin>>& plugins) {
-  Json list = Json::array();
+  srf_engine::Json list = srf_engine::Json::array();
   for (const auto& plugin : plugins) {
     const VizWebPluginInfo info = plugin->info();
-    Json entry = Json::object();
+    srf_engine::Json entry = srf_engine::Json::object();
     entry["name"] = info.name;
     entry["title"] = info.title;
     entry["module"] = info.module;
@@ -34,4 +34,4 @@ void register_core_web_plugins(VizWebPluginRegistry& registry,
   }
 }
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

@@ -7,22 +7,22 @@
 #include <memory>
 #include <string>
 
-#include "srf/util/json.hpp"
+#include "srf_engine/util/json.hpp"
 
-namespace srf {
+namespace srf_engine {
 class Context;
 }
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 class WebRpc {
  public:
   // 같은 브라우저 클라이언트로 보내는 응답/이벤트.
   using Reply = std::function<void(std::string)>;
-  using Notify = std::function<void(const std::string& event, const Json& params)>;
+  using Notify = std::function<void(const std::string& event, const srf_engine::Json& params)>;
   using Handler = std::function<Json(const Json& params, const Notify& notify)>;
 
-  explicit WebRpc(Context& context);
+  explicit WebRpc(srf_engine::Context& context);
   ~WebRpc();
 
   WebRpc(const WebRpc&) = delete;
@@ -42,6 +42,6 @@ class WebRpc {
 
 // Core RPCs: scheduler, system/*, map markers, parameter services, controller switch, RL reload.
 // Navigation (nav/*) and map (map/*) RPCs come from srf-nav's web plugins.
-void register_default_web_rpc(WebRpc& rpc, Context& context);
+void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context);
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

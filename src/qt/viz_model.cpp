@@ -1,71 +1,71 @@
-#include "srf/viz/viz_model.hpp"
+#include "srf_viz/qt/viz_model.hpp"
 
 #include <chrono>
 #include <utility>
 
-#include "srf/msgs/rcl_interfaces.hpp"
-#include "srf/parameter_rpc.hpp"
-#include "srf/control/controller_manager.hpp"
+#include "srf_engine/msgs/rcl_interfaces.hpp"
+#include "srf_engine/parameter_rpc.hpp"
+#include "srf_engine/control/controller_manager.hpp"
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 namespace {
 constexpr const char* kRosoutTopic = "rosout";
 }
 
-VizModel::VizModel(Context& context)
+VizModel::VizModel(srf_engine::Context& context)
     : node_(context, "Viz"),
       listener_(buffer_, node_) {
-  subscribe_latest<msgs::LaserScan>("scan", scan_, QOS_SENSOR_DATA);
-  subscribe_latest<msgs::Imu>("imu", imu_, QOS_SENSOR_DATA);
-  subscribe_latest<msgs::Odometry>("odom", odom_, QOS_SENSOR_DATA);
-  subscribe_latest<msgs::Odometry>("odometry/filtered", filtered_, QOS_SENSOR_DATA);
-  subscribe_latest<msgs::OccupancyGrid>("map", map_, QOS_LATCHED);
-  subscribe_latest<msgs::OccupancyGrid>("global_costmap/costmap", global_costmap_, QOS_LATCHED);
-  subscribe_latest<msgs::OccupancyGrid>("local_costmap/costmap", local_costmap_, QOS_LATCHED);
-  subscribe_latest<msgs::Path>("plan", plan_, QOS_LATCHED);
-  subscribe_latest<msgs::Path>("local_plan", local_plan_, QOS_SENSOR_DATA);
+  subscribe_latest<srf_engine::msgs::LaserScan>("scan", scan_, srf_engine::QOS_SENSOR_DATA);
+  subscribe_latest<srf_engine::msgs::Imu>("imu", imu_, srf_engine::QOS_SENSOR_DATA);
+  subscribe_latest<srf_engine::msgs::Odometry>("odom", odom_, srf_engine::QOS_SENSOR_DATA);
+  subscribe_latest<srf_engine::msgs::Odometry>("odometry/filtered", filtered_, srf_engine::QOS_SENSOR_DATA);
+  subscribe_latest<srf_engine::msgs::OccupancyGrid>("map", map_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::OccupancyGrid>("global_costmap/costmap", global_costmap_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::OccupancyGrid>("local_costmap/costmap", local_costmap_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::Path>("plan", plan_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::Path>("local_plan", local_plan_, srf_engine::QOS_SENSOR_DATA);
   {
     std::lock_guard<std::mutex> lock(mutex_);
     stats_["diagnostics"] =
-        Stat{std::string(msgs::message_type_name<msgs::DiagnosticArray>()), 0, 0.0, 0.0};
+        Stat{std::string(srf_engine::msgs::message_type_name<srf_engine::msgs::DiagnosticArray>()), 0, 0.0, 0.0};
   }
-  node_.subscribe<msgs::DiagnosticArray>(
-      "diagnostics", [this](const msgs::DiagnosticArray& message) { store_diagnostics(message); },
-      QOS_DEFAULT);
-  subscribe_latest<msgs::String>(ROBOT_DESCRIPTION_TOPIC_NAME, robot_description_, QOS_LATCHED);
-  subscribe_latest<msgs::String>("map_list", map_list_, QOS_LATCHED);
-  subscribe_latest<msgs::String>("map_status", map_status_, QOS_LATCHED);
-  subscribe_latest<msgs::String>("goal_status", goal_status_, QOS_LATCHED);
-  subscribe_latest<msgs::String>("collision_status", collision_status_, QOS_LATCHED);
-  subscribe_latest<msgs::String>("arm_status", arm_status_, QOS_DEFAULT);
-  subscribe_latest<msgs::String>("rl_nav_status", rl_nav_status_, QOS_DEFAULT);
-  subscribe_latest<msgs::String>("moveit_status", moveit_status_, QOS_DEFAULT);
-  subscribe_latest<msgs::String>("moveit_state", moveit_state_, QOS_DEFAULT);
-  subscribe_latest<msgs::PoseStamped>("moveit_target_pose", moveit_target_pose_, QOS_DEFAULT);
-  subscribe_latest<msgs::Path>("moveit_arm", moveit_arm_, QOS_DEFAULT);
-  subscribe_latest<msgs::Path>("moveit_path", moveit_path_, QOS_DEFAULT);
-  subscribe_latest<msgs::JointState>("joint_states", joint_states_, QOS_DEFAULT);
-  subscribe_latest<msgs::String>("slam_status", slam_status_, QOS_LATCHED);
-  subscribe_stats_only(TF_TOPIC_NAME, "tf2_msgs/TFMessage", QOS_TF);
-  subscribe_stats_only(TF_STATIC_TOPIC_NAME, "tf2_msgs/TFMessage", QOS_TF_STATIC);
-  subscribe_stats_only(kRosoutTopic, "rcl_interfaces/Log", QOS_DEFAULT);
-  node_.subscribe<msgs::Log>(kRosoutTopic, [this](const msgs::Log& log) { store_log(log); }, QOS_DEFAULT);
+  node_.subscribe<srf_engine::msgs::DiagnosticArray>(
+      "diagnostics", [this](const srf_engine::msgs::DiagnosticArray& message) { store_diagnostics(message); },
+      srf_engine::QOS_DEFAULT);
+  subscribe_latest<srf_engine::msgs::String>(ROBOT_DESCRIPTION_TOPIC_NAME, robot_description_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::String>("map_list", map_list_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::String>("map_status", map_status_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::String>("goal_status", goal_status_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::String>("collision_status", collision_status_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::String>("arm_status", arm_status_, srf_engine::QOS_DEFAULT);
+  subscribe_latest<srf_engine::msgs::String>("rl_nav_status", rl_nav_status_, srf_engine::QOS_DEFAULT);
+  subscribe_latest<srf_engine::msgs::String>("moveit_status", moveit_status_, srf_engine::QOS_DEFAULT);
+  subscribe_latest<srf_engine::msgs::String>("moveit_state", moveit_state_, srf_engine::QOS_DEFAULT);
+  subscribe_latest<srf_engine::msgs::PoseStamped>("moveit_target_pose", moveit_target_pose_, srf_engine::QOS_DEFAULT);
+  subscribe_latest<srf_engine::msgs::Path>("moveit_arm", moveit_arm_, srf_engine::QOS_DEFAULT);
+  subscribe_latest<srf_engine::msgs::Path>("moveit_path", moveit_path_, srf_engine::QOS_DEFAULT);
+  subscribe_latest<srf_engine::msgs::JointState>("joint_states", joint_states_, srf_engine::QOS_DEFAULT);
+  subscribe_latest<srf_engine::msgs::String>("slam_status", slam_status_, srf_engine::QOS_LATCHED);
+  subscribe_stats_only(TF_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF);
+  subscribe_stats_only(TF_STATIC_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF_STATIC);
+  subscribe_stats_only(kRosoutTopic, "rcl_interfaces/Log", srf_engine::QOS_DEFAULT);
+  node_.subscribe<srf_engine::msgs::Log>(kRosoutTopic, [this](const srf_engine::msgs::Log& log) { store_log(log); }, srf_engine::QOS_DEFAULT);
 }
 
 VizModel::~VizModel() {
   node_.shutdown();
 }
 
-void VizModel::subscribe_stats_only(const std::string& topic, const std::string& type, QoS qos) {
+void VizModel::subscribe_stats_only(const std::string& topic, const std::string& type, srf_engine::QoS qos) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     stats_[topic] = Stat{type, 0, 0.0, 0.0};
   }
   if (topic == TF_TOPIC_NAME) {
-    node_.subscribe<msgs::TFMessage>(
+    node_.subscribe<srf_engine::msgs::TFMessage>(
         topic,
-        [this, topic](const msgs::TFMessage&) {
+        [this, topic](const srf_engine::msgs::TFMessage&) {
           const double now = monotonic_now();
           std::lock_guard<std::mutex> lock(mutex_);
           auto& stat = stats_[topic];
@@ -77,9 +77,9 @@ void VizModel::subscribe_stats_only(const std::string& topic, const std::string&
         },
         qos);
   } else if (topic == TF_STATIC_TOPIC_NAME) {
-    node_.subscribe<msgs::TFMessage>(
+    node_.subscribe<srf_engine::msgs::TFMessage>(
         topic,
-        [this, topic](const msgs::TFMessage&) {
+        [this, topic](const srf_engine::msgs::TFMessage&) {
           const double now = monotonic_now();
           std::lock_guard<std::mutex> lock(mutex_);
           auto& stat = stats_[topic];
@@ -91,9 +91,9 @@ void VizModel::subscribe_stats_only(const std::string& topic, const std::string&
         },
         qos);
   } else if (topic == kRosoutTopic) {
-    node_.subscribe<msgs::Log>(
+    node_.subscribe<srf_engine::msgs::Log>(
         topic,
-        [this, topic](const msgs::Log&) {
+        [this, topic](const srf_engine::msgs::Log&) {
           const double now = monotonic_now();
           std::lock_guard<std::mutex> lock(mutex_);
           auto& stat = stats_[topic];
@@ -107,7 +107,7 @@ void VizModel::subscribe_stats_only(const std::string& topic, const std::string&
   }
 }
 
-void VizModel::store_log(const msgs::Log& log) {
+void VizModel::store_log(const srf_engine::msgs::Log& log) {
   std::lock_guard<std::mutex> lock(mutex_);
   logs_.push_back(log);
   while (logs_.size() > 50) {
@@ -115,11 +115,11 @@ void VizModel::store_log(const msgs::Log& log) {
   }
 }
 
-void VizModel::store_diagnostics(const msgs::DiagnosticArray& message) {
+void VizModel::store_diagnostics(const srf_engine::msgs::DiagnosticArray& message) {
   const double now = monotonic_now();
   std::lock_guard<std::mutex> lock(mutex_);
-  auto merged = diagnostics_ ? std::make_shared<msgs::DiagnosticArray>(*diagnostics_)
-                             : std::make_shared<msgs::DiagnosticArray>();
+  auto merged = diagnostics_ ? std::make_shared<srf_engine::msgs::DiagnosticArray>(*diagnostics_)
+                             : std::make_shared<srf_engine::msgs::DiagnosticArray>();
   merged->header = message.header;
   for (const auto& status : message.status) {
     bool replaced = false;
@@ -151,27 +151,27 @@ void VizModel::set_fixed_frame(std::string frame) {
   fixed_frame_ = std::move(frame);
 }
 
-std::shared_ptr<const msgs::LaserScan> VizModel::scan() const {
+std::shared_ptr<const srf_engine::msgs::LaserScan> VizModel::scan() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return scan_;
 }
-std::shared_ptr<const msgs::Imu> VizModel::imu() const {
+std::shared_ptr<const srf_engine::msgs::Imu> VizModel::imu() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return imu_;
 }
-std::shared_ptr<const msgs::Odometry> VizModel::odom() const {
+std::shared_ptr<const srf_engine::msgs::Odometry> VizModel::odom() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return odom_;
 }
-std::shared_ptr<const msgs::Odometry> VizModel::filtered() const {
+std::shared_ptr<const srf_engine::msgs::Odometry> VizModel::filtered() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return filtered_;
 }
-std::shared_ptr<const msgs::OccupancyGrid> VizModel::map() const {
+std::shared_ptr<const srf_engine::msgs::OccupancyGrid> VizModel::map() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return map_;
 }
-std::shared_ptr<const msgs::OccupancyGrid> VizModel::global_costmap() const {
+std::shared_ptr<const srf_engine::msgs::OccupancyGrid> VizModel::global_costmap() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return global_costmap_;
 }
@@ -380,14 +380,14 @@ std::optional<ParamValue> VizModel::get_parameter(const std::string& node_name,
 bool VizModel::switch_controller(const std::vector<std::string>& start,
                                  const std::vector<std::string>& stop, int strictness,
                                  std::string& error) {
-  srf::control::SwitchControllerRequest request;
+  srf_engine::control::SwitchControllerRequest request;
   request.start_controllers = start;
   request.stop_controllers = stop;
   request.strictness = strictness;
   try {
     const auto response =
-        node_.call_service<srf::control::SwitchControllerRequest,
-                           srf::control::SwitchControllerResponse>(
+        node_.call_service<srf_engine::control::SwitchControllerRequest,
+                           srf_engine::control::SwitchControllerResponse>(
             "controller_manager/switch_controller", request);
     error = response.message;
     return response.ok;
@@ -418,4 +418,4 @@ void VizModel::publish_cmd_vel(double linear, double angular) {
   node_.publish("cmd_vel_teleop", twist, QOS_COMMAND);
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

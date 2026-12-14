@@ -7,33 +7,33 @@
 #include <filesystem>
 #include <mutex>
 
-#include "srf/log/log.hpp"
-#include "srf/msgs.hpp"
-#include "srf/node.hpp"
-#include "srf/viz_tui/plugins.hpp"
+#include "srf_engine/log/log.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_viz/tui/plugins.hpp"
 
-namespace srf::viz_tui {
+namespace srf_viz::tui {
 
 namespace {
 
 struct Lines {
   std::mutex mutex;
-  std::deque<msgs::Log> logs;
+  std::deque<srf_engine::msgs::Log> logs;
 };
 
 class LogTab final : public ftxui::ComponentBase {
  public:
   explicit LogTab(TuiHost& host) {
-    host.node().subscribe<msgs::Log>(
+    host.node().subscribe<srf_engine::msgs::Log>(
         ROSOUT_TOPIC_NAME,
-        [lines = lines_](const msgs::Log& log) {
+        [lines = lines_](const srf_engine::msgs::Log& log) {
           std::lock_guard<std::mutex> lock(lines->mutex);
           lines->logs.push_back(log);
           if (lines->logs.size() > 1000) {
             lines->logs.pop_front();
           }
         },
-        QOS_DEFAULT);
+        srf_engine::QOS_DEFAULT);
   }
 
   bool Focusable() const override { return true; }
@@ -65,7 +65,7 @@ class LogTab final : public ftxui::ComponentBase {
         std::snprintf(stamp, sizeof(stamp), "%.3f", log.stamp);
         rows.push_back(hbox({
             text(std::string(" ") + stamp + " ") | dim,
-            text(std::string(log_level_name(static_cast<LogLevel>(log.level))).substr(0, 5)) | color(tone) |
+            text(std::string(log_level_name(static_cast<srf_engine::LogLevel>(log.level))).substr(0, 5)) | color(tone) |
                 size(WIDTH, EQUAL, 6),
             text(log.name + " ") | color(Color::Cyan),
             text(log.msg) | color(tone) | flex,
@@ -101,4 +101,4 @@ class LogPlugin final : public TuiPlugin {
 
 std::unique_ptr<ITuiPlugin> make_log_plugin() { return std::make_unique<LogPlugin>(); }
 
-}  // namespace srf::viz_tui
+}  // namespace srf_viz::tui

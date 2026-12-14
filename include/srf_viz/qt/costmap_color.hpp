@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 // RViz Map display의 "costmap" color scheme.
 //   0       : free (투명 — 아래 지도가 보이게)
@@ -32,4 +32,4 @@ inline QColor costmap_color(int value) {
   return QColor(red, 0, blue, 190);
 }
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

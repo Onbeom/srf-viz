@@ -9,13 +9,13 @@
 #include <utility>
 #include <vector>
 
-#include "srf/viz_web/context_link.hpp"
+#include "srf_viz/web/context_link.hpp"
 
-namespace srf {
+namespace srf_engine {
 class Context;
 }
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 class WebRpc;
 
@@ -31,7 +31,7 @@ class VizWebHost {
  public:
   virtual ~VizWebHost() = default;
 
-  virtual Context& context() = 0;
+  virtual srf_engine::Context& context() = 0;
   // 브라우저 → 게이트웨이 RPC 핸들러를 붙인다.
   virtual WebRpc& rpc() = 0;
   // 토픽을 브라우저로 중계한다 (VizWebOptions::forward_topics에 합쳐진다. 같은 이름이면 덮어쓴다).
@@ -99,4 +99,4 @@ class VizWebPluginRegistry {
 // viz/web; project plugins are added by the project's main.
 void register_core_web_plugins(VizWebPluginRegistry& registry, const std::vector<std::string>& ids);
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

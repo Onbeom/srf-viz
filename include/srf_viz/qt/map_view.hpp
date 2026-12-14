@@ -12,11 +12,11 @@
 #include <utility>
 #include <vector>
 
-#include "srf/viz/viz_model.hpp"
+#include "srf_viz/qt/viz_model.hpp"
 
 class QPushButton;
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 // RViz의 Map display처럼 OccupancyGrid를 위에서 본 2D 이미지로 그린다.
 // 흰색=빈 곳, 검정=벽, 회색=모름. 로봇/스캔/경로를 겹쳐 그린다.
@@ -55,17 +55,17 @@ class MapView2D final : public QWidget {
 
  private:
   void rebuild_image();
-  void draw_costmap(QPainter& painter, const std::shared_ptr<const msgs::OccupancyGrid>& grid,
-                    QImage& image, std::shared_ptr<const msgs::OccupancyGrid>& cache);
+  void draw_costmap(QPainter& painter, const std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& grid,
+                    QImage& image, std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& cache);
   void place_fit_button();
   [[nodiscard]] QPointF to_screen(double x, double y) const;
   [[nodiscard]] QPointF to_map(const QPointF& screen) const;
   void draw_arrow(QPainter& painter, const QPointF& start, double angle, double length, const QColor& color) const;
 
   VizModel& model_;
-  std::shared_ptr<const msgs::OccupancyGrid> map_cache_;
-  std::shared_ptr<const msgs::OccupancyGrid> global_costmap_cache_;
-  std::shared_ptr<const msgs::OccupancyGrid> local_costmap_cache_;
+  std::shared_ptr<const srf_engine::msgs::OccupancyGrid> map_cache_;
+  std::shared_ptr<const srf_engine::msgs::OccupancyGrid> global_costmap_cache_;
+  std::shared_ptr<const srf_engine::msgs::OccupancyGrid> local_costmap_cache_;
   QImage image_;
   mutable QImage global_costmap_image_;
   mutable QImage local_costmap_image_;
@@ -93,4 +93,4 @@ class MapView2D final : public QWidget {
   QPushButton* fit_button_ = nullptr;
 };
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

@@ -7,11 +7,11 @@
 #include <atomic>
 #include <cmath>
 
-#include "srf/msgs.hpp"
-#include "srf/node.hpp"
-#include "srf/viz_tui/plugins.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_viz/tui/plugins.hpp"
 
-namespace srf::viz_tui {
+namespace srf_viz::tui {
 
 namespace {
 
@@ -38,10 +38,10 @@ class TeleopTab final : public ftxui::ComponentBase {
         return;
       }
       command->moving = moving;
-      msgs::Twist twist;
+      srf_engine::msgs::Twist twist;
       twist.linear.x = linear;
       twist.angular.z = angular;
-      node.publish("cmd_vel_teleop", twist, QOS_COMMAND);
+      node.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND);
     });
   }
 
@@ -108,4 +108,4 @@ class TeleopPlugin final : public TuiPlugin {
 
 std::unique_ptr<ITuiPlugin> make_teleop_plugin() { return std::make_unique<TeleopPlugin>(); }
 
-}  // namespace srf::viz_tui
+}  // namespace srf_viz::tui

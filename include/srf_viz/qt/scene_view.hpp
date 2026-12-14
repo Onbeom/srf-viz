@@ -19,9 +19,9 @@
 #include <string>
 #include <vector>
 
-#include "srf/msgs.hpp"
-#include "srf/urdf.hpp"
-#include "srf/viz/viz_model.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/urdf.hpp"
+#include "srf_viz/qt/viz_model.hpp"
 
 class QFocusEvent;
 class QKeyEvent;
@@ -31,15 +31,15 @@ class QResizeEvent;
 class QToolBar;
 class QWheelEvent;
 
-namespace srf::viz {
+namespace srf_viz::qt {
 
 // MoveIt-lite 미리보기. 좌표는 모두 base_link 기준이며, 그릴 때 fixed_frame으로 변환한다.
 struct ArmPreview {
   bool active = false;
-  std::vector<msgs::Transform> links;  // link1..link5 (URDF 체인 순서)
-  msgs::Vector3 tcp{};
-  std::vector<msgs::Vector3> tcp_path;
-  std::optional<msgs::Transform> target;  // 목표 TCP 프레임
+  std::vector<srf_engine::msgs::Transform> links;  // link1..link5 (URDF 체인 순서)
+  srf_engine::msgs::Vector3 tcp{};
+  std::vector<srf_engine::msgs::Vector3> tcp_path;
+  std::optional<srf_engine::msgs::Transform> target;  // 목표 TCP 프레임
 };
 
 // rviz 같은 3D 장면: QPainter로 투영해 그린다 (OpenGL 없이 CPU/래스터). 토픽만 읽는다.
@@ -108,24 +108,24 @@ class SceneView : public QWidget {
   [[nodiscard]] Projected project(const QVector3D& point) const;
   [[nodiscard]] std::optional<QVector3D> screen_to_plane(const QPoint& point, float z) const;
   [[nodiscard]] std::optional<QVector3D> screen_to_ground(const QPoint& point) const;
-  [[nodiscard]] std::optional<msgs::PoseStamped> robot_pose() const;
+  [[nodiscard]] std::optional<srf_engine::msgs::PoseStamped> robot_pose() const;
   [[nodiscard]] std::optional<QVector3D> robot_position() const;
-  [[nodiscard]] msgs::Transform link_transform(const std::string& frame) const;
+  [[nodiscard]] srf_engine::msgs::Transform link_transform(const std::string& frame) const;
 
   void draw_grid(QPainter& painter) const;
   void draw_axes(QPainter& painter) const;
   void draw_joint_axes(QPainter& painter) const;
   void draw_map(QPainter& painter) const;
-  void draw_grid_image(QPainter& painter, const msgs::OccupancyGrid& grid, const QImage& image) const;
-  void draw_costmap(QPainter& painter, const std::shared_ptr<const msgs::OccupancyGrid>& grid, QImage& image,
-                    std::shared_ptr<const msgs::OccupancyGrid>& cache, const char* label) const;
+  void draw_grid_image(QPainter& painter, const srf_engine::msgs::OccupancyGrid& grid, const QImage& image) const;
+  void draw_costmap(QPainter& painter, const std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& grid, QImage& image,
+                    std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& cache, const char* label) const;
   void draw_robot(QPainter& painter);
   [[nodiscard]] std::optional<std::string> resolve_mesh_path(const std::string& filename) const;
-  const std::vector<std::array<QVector3D, 3>>* load_mesh(const UrdfGeometry& geometry);
+  const std::vector<std::array<QVector3D, 3>>* load_mesh(const srf_engine::UrdfGeometry& geometry);
   void draw_scan(QPainter& painter) const;
   void draw_imu(QPainter& painter) const;
   void draw_odometry_arrows(QPainter& painter) const;
-  void draw_path(QPainter& painter, const std::shared_ptr<const msgs::Path>& path, const QColor& color) const;
+  void draw_path(QPainter& painter, const std::shared_ptr<const srf_engine::msgs::Path>& path, const QColor& color) const;
   void draw_trail(QPainter& painter);
   void draw_logs(QPainter& painter) const;
   void draw_hud(QPainter& painter) const;
@@ -137,11 +137,11 @@ class SceneView : public QWidget {
                  double width = 1.0) const;
   void draw_face(QPainter& painter, const std::vector<QVector3D>& points, const QColor& fill,
                  const QColor& outline) const;
-  void draw_box(QPainter& painter, const msgs::Transform& transform, const std::array<double, 3>& size,
+  void draw_box(QPainter& painter, const srf_engine::msgs::Transform& transform, const std::array<double, 3>& size,
                 const QColor& fill, const QColor& outline) const;
-  void draw_cylinder(QPainter& painter, const msgs::Transform& transform, double radius, double length,
+  void draw_cylinder(QPainter& painter, const srf_engine::msgs::Transform& transform, double radius, double length,
                      const QColor& fill, const QColor& outline) const;
-  void draw_yaw_arrow(QPainter& painter, const QVector3D& origin, const msgs::Quaternion& orientation,
+  void draw_yaw_arrow(QPainter& painter, const QVector3D& origin, const srf_engine::msgs::Quaternion& orientation,
                       double length, const QColor& color) const;
   void draw_label(QPainter& painter, const QVector3D& position, const QString& text, const QColor& color) const;
 
@@ -160,15 +160,15 @@ class SceneView : public QWidget {
   bool follow_ = true;
   QVector3D follow_target_{0.0F, 0.0F, 0.1F};
   std::deque<QVector3D> trail_;
-  std::unique_ptr<UrdfRobot> robot_;
+  std::unique_ptr<srf_engine::UrdfRobot> robot_;
   std::string robot_source_;
   std::map<std::string, std::vector<std::array<QVector3D, 3>>> mesh_cache_;
   mutable QImage map_image_;
   mutable QImage global_costmap_image_;
   mutable QImage local_costmap_image_;
-  mutable std::shared_ptr<const msgs::OccupancyGrid> map_cached_;
-  mutable std::shared_ptr<const msgs::OccupancyGrid> global_costmap_cached_;
-  mutable std::shared_ptr<const msgs::OccupancyGrid> local_costmap_cached_;
+  mutable std::shared_ptr<const srf_engine::msgs::OccupancyGrid> map_cached_;
+  mutable std::shared_ptr<const srf_engine::msgs::OccupancyGrid> global_costmap_cached_;
+  mutable std::shared_ptr<const srf_engine::msgs::OccupancyGrid> local_costmap_cached_;
   QElapsedTimer fps_clock_;
   int frame_count_ = 0;
   double fps_ = 0.0;
@@ -188,4 +188,4 @@ class SceneView : public QWidget {
   QTimer* teleop_timer_ = nullptr;
 };
 
-}  // namespace srf::viz
+}  // namespace srf_viz::qt

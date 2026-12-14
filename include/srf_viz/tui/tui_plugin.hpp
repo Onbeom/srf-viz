@@ -11,12 +11,12 @@
 #include <utility>
 #include <vector>
 
-namespace srf {
+namespace srf_engine {
 class Context;
 class Node;
-}  // namespace srf
+}  // namespace srf_engine
 
-namespace srf::viz_tui {
+namespace srf_viz::tui {
 
 struct TuiPluginInfo {
   std::string id;
@@ -29,9 +29,9 @@ class TuiHost {
  public:
   virtual ~TuiHost() = default;
 
-  virtual Context& context() = 0;
+  virtual srf_engine::Context& context() = 0;
   // 플러그인들이 같이 쓰는 노드 "viz_tui". 이 노드로 만든 구독·타이머는 화면을 닫을 때 코어가 정리한다.
-  virtual Node& node() = 0;
+  virtual srf_engine::Node& node() = 0;
   // 탭 하나를 붙인다. 탭은 숫자키(1~9)나 마우스로 고른다. 화면은 0.1초마다 다시 그려진다.
   virtual void add_tab(const std::string& title, ftxui::Component tab) = 0;
 };
@@ -77,4 +77,4 @@ class TuiPluginRegistry {
   std::vector<std::string> order_;
 };
 
-}  // namespace srf::viz_tui
+}  // namespace srf_viz::tui

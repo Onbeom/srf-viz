@@ -13,17 +13,17 @@
 #include <utility>
 #include <vector>
 
-namespace srf::net {
+namespace srf_engine::net {
 struct Frame;
 }
 
-namespace srf::viz_web {
+namespace srf_viz::web {
 
 // HTTP 정적 파일 + /ws WebSocket. 브라우저와 로컬 토픽(ContextLink) 사이에서 프레임만 중계한다.
 class HttpServer {
  public:
   using ManifestHandler = std::function<std::string()>;
-  using SendHandler = std::function<void(const srf::net::Frame&)>;
+  using SendHandler = std::function<void(const srf_engine::net::Frame&)>;
   using TextReply = std::function<void(std::string)>;
   using TextHandler = std::function<void(const std::string&, TextReply)>;
 
@@ -86,4 +86,4 @@ class HttpServer {
   std::map<std::string, std::chrono::steady_clock::time_point> last_forward_;
 };
 
-}  // namespace srf::viz_web
+}  // namespace srf_viz::web

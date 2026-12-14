@@ -2,10 +2,10 @@
 #include <cassert>
 #include <cstdio>
 
-#include "srf/viz_tui/plugins.hpp"
-#include "srf/viz_tui/viz_tui.hpp"
+#include "srf_viz/tui/plugins.hpp"
+#include "srf_viz/tui/viz_tui.hpp"
 
-using namespace srf::viz_tui;
+using namespace srf_viz::tui;
 
 int main() {
   const auto lines = pretty_json(R"({"a":1,"b":{"c":[1,2,3],"d":"x,]{"},"e":[{"f":2}],"g":{}})", 100);
