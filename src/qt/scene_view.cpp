@@ -24,6 +24,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -666,18 +667,33 @@ void SceneView::draw_costmap(QPainter& painter, const std::shared_ptr<const msgs
   draw_grid_image(painter, *grid, image);
 }
 
+// package://<package>/<path> → a file under one of the SRF_MESH_PATH roots (':'-separated, like ROS's package path):
+// <root>/<path> or <root>/<package>/<path>. The app sets SRF_MESH_PATH to its robot description folders.
+// Meshes that are not found fall back to the URDF collision shapes.
 std::optional<std::string> SceneView::resolve_mesh_path(const std::string& filename) const {
-  constexpr const char* kPrefix = "package://open_manipulator_description/";
-  if (filename.rfind(kPrefix, 0) != 0) {
-    return std::nullopt;  // turtlebot3 base/wheel 메시는 기존 collision 도형으로 그린다
+  constexpr std::string_view kScheme = "package://";
+  if (filename.rfind(kScheme, 0) != 0) {
+    return std::filesystem::is_regular_file(filename) ? std::optional<std::string>(filename) : std::nullopt;
   }
-  const std::string relative = filename.substr(std::char_traits<char>::length(kPrefix));
-  for (const char* root : {"default-ws/engine/description/", "default-ws/simulator/robot/",
-                           "default-ws/robot/description/",
-                           "../default-ws/engine/description/", "../../default-ws/engine/description/"}) {
-    const std::string candidate = std::string(root) + relative;
-    if (std::filesystem::is_regular_file(candidate)) {
-      return candidate;
+  const std::string rest = filename.substr(kScheme.size());
+  const auto slash = rest.find('/');
+  if (slash == std::string::npos) {
+    return std::nullopt;
+  }
+  const std::string package = rest.substr(0, slash);
+  const std::string relative = rest.substr(slash + 1);
+  const char* env = std::getenv("SRF_MESH_PATH");
+  std::string roots = env == nullptr ? std::string() : std::string(env);
+  std::size_t start = 0;
+  while (start <= roots.size()) {
+    const std::size_t end = std::min(roots.find(':', start), roots.size());
+    const std::filesystem::path root = roots.substr(start, end - start);
+    start = end + 1;
+    if (root.empty()) continue;
+    for (const auto& candidate : {root / relative, root / package / relative}) {
+      if (std::filesystem::is_regular_file(candidate)) {
+        return candidate.string();
+      }
     }
   }
   return std::nullopt;

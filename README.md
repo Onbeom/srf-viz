@@ -75,6 +75,10 @@ cmake -S srf-viz -B build -DSRF_VIZ_WEB_PROJECT_DIR=/path/to/my-ws/viz/web
 
 Examples: [docs/web.md › Building a project gateway](docs/web.md#building-a-project-gateway) · [docs/tui.md › Adding to a project app](docs/tui.md#adding-to-a-project-app).
 
+## Robot meshes
+
+The Qt viewer draws URDF meshes given as `package://<package>/<path>`. It looks for them under the folders in the `SRF_MESH_PATH` environment variable (`:`-separated, like ROS's package path), as `<root>/<path>` or `<root>/<package>/<path>`; meshes it can't find are drawn with the URDF collision shapes. Apps set it to their robot description folders (e.g. `default-ws/paths.sh`).
+
 ## Layout
 
 ```
