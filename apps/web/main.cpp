@@ -19,10 +19,10 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  // 코어 웹 Viz 플러그인. 프로젝트 전용 플러그인은 각 프로젝트 viz-web main이 추가한다.
+  // Core web viewer plugins. Navigation / map panels come from srf-nav's viz/web; project gateways add their own.
   srf::viz_web::VizWebPluginRegistry registry;
   srf::viz_web::register_core_web_plugins(registry,
-                                            {"slam", "navigation", "teleop", "diagnostics", "markers", "resources", "mapeditor"});
+                                            {"teleop", "diagnostics", "markers", "resources"});
 
   srf::net::PeerNetworkOptions network;
   network.name = "srf_viz_web";

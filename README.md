@@ -6,7 +6,7 @@ Three viewers for [SRF](https://github.com/dooboostore-robotics/srf#readme) robo
 
 ## Qt viewer
 
-Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, plugin panels (`teleop`, `slam`, `navigation`, `manipulator`, `resources`), remote mode.
+Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, plugin panels (`teleop`, `resources`; `slam` and `navigation` from [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins), `manipulator` from [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin)), remote mode.
 
 ```bash
 ./build/qt/srf_viz_app --server 127.0.0.1:9000     # attach to a robot; --plugins a,b,… · --tab 3d|map|moveit

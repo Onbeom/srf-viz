@@ -94,8 +94,9 @@ class VizWebPluginRegistry {
 // 브라우저가 fetch하는 plugins.json 본문 (플러그인들의 info()).
 [[nodiscard]] std::string manifest_json(const std::vector<std::unique_ptr<IVizWebPlugin>>& plugins);
 
-// ids에 해당하는 코어 웹 플러그인(slam/navigation/teleop/diagnostics)만 등록한다.
-// 빈 목록이면 아무것도 등록하지 않는다. 프로젝트 플러그인은 프로젝트 main이 추가한다.
+// Registers only the core web plugins named in ids (teleop, diagnostics, markers, scheduler, resources).
+// An empty list registers nothing. Navigation / map panels (slam, navigation, mapeditor) come from srf-nav's
+// viz/web; project plugins are added by the project's main.
 void register_core_web_plugins(VizWebPluginRegistry& registry, const std::vector<std::string>& ids);
 
 }  // namespace srf::viz_web

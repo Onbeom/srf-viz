@@ -21,7 +21,7 @@ If you need desktop performance or MoveIt-style panels, use the [Qt viewer](../R
 flowchart LR
   subgraph BROWSER["Browser (one or more)"]
     APP["app.js<br/>Map · 3D · Displays · Topics"]
-    PLG["plugins/*.js<br/>slam · navigation · teleop<br/>diagnostics · markers · scheduler · resources"]
+    PLG["plugins/*.js<br/>teleop · diagnostics · markers<br/>scheduler · resources (+ library / project panels)"]
     PLG -- "host API" --> APP
   end
   subgraph GW["srf_viz_web (gateway)"]
@@ -80,15 +80,14 @@ The current tab, Displays and follow state are kept in the URL (`?view=map&tab=n
 
 | id | Tab | What it does | Topics / RPC used |
 |---|---|---|---|
-| `slam` | SLAM / Map | Start/stop SLAM; list, load, save, delete and unload maps; toggle collision monitoring | `slam_status`, `map_list`, `map_name`, `map_status`, `collision_status` / `map/*` |
-| `navigation` | Navigation | 2D Pose Estimate, single goal (path preview, go), multi-goal (waypoints), cancel, costmap parameters | `goal_status` / `nav/*`, `params/get`·`params/set` |
 | `teleop` | Teleop | Direction buttons and STOP, speed sliders (0.05–0.30 m/s, 0.3–1.8 rad/s). Same speed as keyboard WASD | publishes `cmd_vel_teleop` |
 | `diagnostics` | Diagnostics | Merges `DiagnosticArray` into the latest value per `status.name`, shown as OK/WARN/ERROR/STALE | `diagnostics` |
 | `resources` | Resources | The device's CPU (per core), RAM, swap, GPU, VRAM and temperatures, this process's CPU and RSS, and a 2-minute graph. Colors change at 85/90% thresholds; after 4 s without data it shows `끊김` ("disconnected") | the `Resources` entry in `diagnostics` (`resource_monitor` node) |
 | `markers` | `지도 마커 · 구역` (Map markers · zones) | Place, draw, edit and save named 3D poses (markers) and zones (polygon prisms, boxes, spheres; `keepout`/`speed`/`info`), shown in 2D and 3D | `map_markers` / `markers/upsert`·`remove`·`save` |
 | `scheduler` | `스케줄` (Schedule) | Send action goals at set times, like crontab: task list, running instances, history; add, enable/disable, run now, cancel, delete | `scheduler/status` / `scheduler/call` |
 
-- `srf_viz_web` enables `slam, navigation, teleop, diagnostics, markers, resources`. **It does not enable `scheduler`** — the gateway main of a project that has a scheduler node enables it with `register_core_web_plugins(registry, {..., "scheduler"})`.
+- The navigation and map panels (`slam`, `navigation`, `mapeditor`) and their RPCs (`nav/*`, `map/*`) are web plugins of [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins): a project gateway adds them with `srf::nav::viz::register_web_plugins(registry, {"slam", "navigation"})`. The core viewer's click-to-go and cancel (`app.js`) call `nav/*` and work once `navigation` is registered.
+- `srf_viz_web` enables `teleop, diagnostics, markers, resources`. **It does not enable `scheduler`** — the gateway main of a project that has a scheduler node enables it with `register_core_web_plugins(registry, {..., "scheduler"})`.
 - If a plugin creates no panels, its tab disappears.
 
 Markers and zones placed for real (a project with a map_marker node):
@@ -139,15 +138,7 @@ Low-rate commands (maps, parameters, actions) go as JSON RPC in text frames. A g
 | `topic/list` | — | gateway topic list (`name, kind, source, subscribed, qos`) |
 | `topic/register` | `name, kind, qos(default/sensor/latched/command), source, subscribe` | add a topic to forward to browsers |
 | `topic/subscribe`, `topic/unsubscribe` | `name` | toggle subscription |
-| `nav/navigate_to_pose` | `x, y, yaw, frame(map)` | action `navigate_to_pose` |
-| `nav/compute_path_to_pose` | 〃 | action `compute_path_to_pose` (preview) |
-| `nav/navigate_through_poses` | `poses: [{x, y, yaw}…]` | action `navigate_through_poses` |
-| `nav/compute_path_through_poses` | 〃 | action `compute_path_through_poses` |
-| `nav/cancel` | — | cancel the active goal |
 | `scheduler/call` | `method: add/update/remove/list/history/run/cancel`, `params: {...}` | service `scheduler/<method>` (String JSON ↔ String JSON) |
-| `map/load` · `map/save` · `map/delete` | `name` | `map_catalog/load_map` · `save_map` · `delete_map` |
-| `map/unload` | — | `map_catalog/unload_map` |
-| `map/slam_mode` | `mode` | `map_catalog/set_slam_mode` |
 | `markers/upsert` | `markers: [...]`, `zones: [...]` (same JSON shape as the `map_markers` topic) | `map_marker/upsert` |
 | `markers/remove` | `names: [...]` | `map_marker/remove` |
 | `markers/save` | `path` (empty = `markers.yaml` of the current map) | `map_marker/save` |
@@ -155,6 +146,8 @@ Low-rate commands (maps, parameters, actions) go as JSON RPC in text frames. A g
 | `params/set` | `node, parameters: {name: value}` (reads the current type first to preserve int/double) | `<node>/set_parameters` |
 | `controller/switch` | `start: [...], stop: [...], strictness` | `controller_manager/switch_controller` |
 | `rl/reload` | — | `rl_nav_controller/reload` |
+
+Plugins add their own methods in `configure()` — e.g. srf-nav's `nav/*` (navigate_to_pose, compute_path_to_pose, navigate_through_poses, compute_path_through_poses, cancel) and `map/*` (load, save, delete, unload, slam_mode, image, image_put); see [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins).
 
 Requests are limited to 1 MiB; the queue holds 256 (oldest dropped on overflow). The default response timeout on the browser side is 10 s.
 
@@ -265,7 +258,8 @@ int main(int argc, char** argv) {
   options.forward_topics.push_back({"battery_status", srf::net::Kind::String, srf::QOS_LATCHED});
 
   srf::viz_web::VizWebPluginRegistry registry;
-  srf::viz_web::register_core_web_plugins(registry, {"slam", "navigation", "teleop", "markers", "scheduler"});
+  srf::nav::viz::register_web_plugins(registry, {"slam", "navigation"});   // srf-nav (link srf::nav_viz_web)
+  srf::viz_web::register_core_web_plugins(registry, {"teleop", "markers", "scheduler"});
   registry.add("battery", "Battery", "/plugins/battery.js");
 
   srf::net::PeerNetworkOptions network;
@@ -296,7 +290,7 @@ target_link_libraries(my_viz_web PRIVATE srf::viz_web)
 - **No authentication**: the web server itself has no login. With `--bind 0.0.0.0` (the default), anyone on the same network can open it and drive the robot. On untrusted networks use `--bind 127.0.0.1` + an SSH tunnel. It does not do HTTPS itself either (put a reverse proxy in front and connect via `wss://`).
 - Keyboard and Teleop publish on `cmd_vel_teleop` (twist_mux teleop priority). In apps without twist_mux (e.g. the simulator demo) the robot will not move.
 - Topics without a supported kind (types with no codec) cannot be forwarded. Also, the browser (`decodeFrame` in `app.js`) **decodes only built-in kinds (1–19)** — user types (64–255) reach the gateway but arrive at plugins as `null`. The easiest way to ship your own data is a String (JSON) topic.
-- The Navigation panel reads parameters of the `global_costmap`/`local_costmap` nodes, so without a navigation stack it shows an error message (first image above).
+- srf-nav's Navigation panel reads parameters of the `global_costmap`/`local_costmap` nodes, so without a navigation stack it shows an error message (first image above).
 
 ## Related documents
 

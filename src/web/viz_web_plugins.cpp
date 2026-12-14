@@ -20,11 +20,7 @@ std::string manifest_json(const std::vector<std::unique_ptr<IVizWebPlugin>>& plu
 void register_core_web_plugins(VizWebPluginRegistry& registry,
                                const std::vector<std::string>& ids) {
   for (const auto& id : ids) {
-    if (id == "slam") {
-      registry.add(id, "SLAM / Map", "/plugins/slam.js");
-    } else if (id == "navigation") {
-      registry.add(id, "Navigation", "/plugins/navigation.js");
-    } else if (id == "teleop") {
+    if (id == "teleop") {
       registry.add(id, "Teleop", "/plugins/teleop.js");
     } else if (id == "diagnostics") {
       registry.add(id, "Diagnostics", "/plugins/diagnostics.js");
@@ -32,8 +28,6 @@ void register_core_web_plugins(VizWebPluginRegistry& registry,
       registry.add(id, "지도 마커 · 구역", "/plugins/markers.js");
     } else if (id == "scheduler") {
       registry.add(id, "스케줄", "/plugins/scheduler.js");
-    } else if (id == "mapeditor") {
-      registry.add(id, "Map Editor", "/plugins/mapeditor.js");
     } else if (id == "resources") {
       registry.add(id, "Resources", "/plugins/resources.js");
     }

@@ -59,17 +59,17 @@ class ProbePlugin final : public VizWebPlugin {
 int main() {
   // 레지스트리: 추가 순서, 같은 id는 자리 그대로 바꾼다, JS 전용 add(name, title, module).
   VizWebPluginRegistry registry;
-  register_core_web_plugins(registry, {"slam", "teleop"});
+  register_core_web_plugins(registry, {"diagnostics", "teleop"});
   registry.add("teleop", "Drive", "/plugins/drive.js");
   auto probe = std::make_shared<Probe>();
   registry.add("probe", [probe] { return std::make_unique<ProbePlugin>(probe); });
-  assert((registry.ids() == std::vector<std::string>{"slam", "teleop", "probe"}));
+  assert((registry.ids() == std::vector<std::string>{"diagnostics", "teleop", "probe"}));
   assert(registry.create("teleop")->info().module == "/plugins/drive.js");
   assert(registry.create("nope") == nullptr);
 
   std::vector<std::unique_ptr<IVizWebPlugin>> plugins;
-  plugins.push_back(registry.create("slam"));
-  assert(manifest_json(plugins) == R"([{"name":"slam","title":"SLAM / Map","module":"/plugins/slam.js"}])");
+  plugins.push_back(registry.create("diagnostics"));
+  assert(manifest_json(plugins) == R"([{"name":"diagnostics","title":"Diagnostics","module":"/plugins/diagnostics.js"}])");
 
   // configure()가 initialize()에서 불리고, 플러그인 www 폴더가 코어 www보다 먼저 서빙된다.
   const auto folder = std::filesystem::temp_directory_path() / "srf_viz_web_test_www";

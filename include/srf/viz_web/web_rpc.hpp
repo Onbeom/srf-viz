@@ -40,7 +40,8 @@ class WebRpc {
   std::unique_ptr<Impl> impl_;
 };
 
-// 코어 기본 RPC: map_catalog, 파라미터 서비스, controller switch, RL reload.
+// Core RPCs: scheduler, system/*, map markers, parameter services, controller switch, RL reload.
+// Navigation (nav/*) and map (map/*) RPCs come from srf-nav's web plugins.
 void register_default_web_rpc(WebRpc& rpc, Context& context);
 
 }  // namespace srf::viz_web

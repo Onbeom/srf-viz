@@ -69,16 +69,10 @@ if(SRF_BUILD_VIZ)
     # Built-in panels, split out of VizWindow as plugins.
     add_library(srf_viz_plugins STATIC
       src/qt/plugins/teleop_plugin.cpp
-      src/qt/plugins/slam_plugin.cpp
-      src/qt/plugins/navigation_plugin.cpp
-      src/qt/plugins/manipulator_plugin.cpp
       src/qt/plugins/resources_plugin.cpp
       src/qt/plugins/registry.cpp
       include/srf/viz/plugins/registry.hpp
       include/srf/viz/plugins/teleop_plugin.hpp
-      include/srf/viz/plugins/slam_plugin.hpp
-      include/srf/viz/plugins/navigation_plugin.hpp
-      include/srf/viz/plugins/manipulator_plugin.hpp
       include/srf/viz/plugins/resources_plugin.hpp)
     add_library(srf::viz_plugins ALIAS srf_viz_plugins)
     set_target_properties(srf_viz_plugins PROPERTIES AUTOMOC ON)
