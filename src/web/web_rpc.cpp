@@ -338,7 +338,7 @@ void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context) {
       return srf_engine::msgs::Vector3{j["x"].as_double(), j["y"].as_double(), j["z"].as_double()};
     };
     const auto properties_of = [](const srf_engine::Json& j) {
-      std::vector<msgs::KeyValue> out;
+      std::vector<srf_engine::msgs::KeyValue> out;
       if (j.is_object()) {
         for (const auto& [key, value] : j.as_object()) {
           out.push_back({key, value.is_string() ? value.as_string() : value.dump()});
@@ -346,10 +346,10 @@ void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context) {
       }
       return out;
     };
-    msgs::MapMarkers request;
+    srf_engine::msgs::MapMarkers request;
     if (params["markers"].is_array()) {
       for (const auto& j : params["markers"].as_array()) {
-        msgs::MapMarker m;
+        srf_engine::msgs::MapMarker m;
         m.name = j["name"].as_string();
         m.kind = j["kind"].as_string();
         m.frame_id = j["frame_id"].as_string("map");
@@ -364,7 +364,7 @@ void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context) {
     }
     if (params["zones"].is_array()) {
       for (const auto& j : params["zones"].as_array()) {
-        msgs::MapZone z;
+        srf_engine::msgs::MapZone z;
         z.name = j["name"].as_string();
         z.kind = j["kind"].as_string();
         z.frame_id = j["frame_id"].as_string("map");
@@ -383,55 +383,55 @@ void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context) {
         if (!z.name.empty()) request.zones.push_back(std::move(z));
       }
     }
-    const auto response = context.services().call<msgs::MapMarkers, msgs::Bool>("map_marker/upsert", request);
-    Json result = Json::object();
+    const auto response = context.services().call<srf_engine::msgs::MapMarkers, srf_engine::msgs::Bool>("map_marker/upsert", request);
+    srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = response.data;
     return result;
   });
 
-  rpc.add("markers/remove", [&context](const Json& params, const WebRpc::Notify&) {
+  rpc.add("markers/remove", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
     std::string names;
     for (const auto& name : params["names"].as_array()) {
       names += name.as_string() + ",";
     }
-    const auto response = context.services().call<msgs::String, msgs::Bool>("map_marker/remove", msgs::String{names});
-    Json result = Json::object();
+    const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::Bool>("map_marker/remove", srf_engine::msgs::String{names});
+    srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = response.data;
     return result;
   });
 
-  rpc.add("markers/save", [&context](const Json& params, const WebRpc::Notify&) {
+  rpc.add("markers/save", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
     // 빈 경로 = 지금 지도의 markers.yaml (map_catalog가 불러온 지도)
-    const auto response = context.services().call<msgs::String, msgs::Bool>(
-        "map_marker/save", msgs::String{params["path"].as_string()});
-    Json result = Json::object();
+    const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::Bool>(
+        "map_marker/save", srf_engine::msgs::String{params["path"].as_string()});
+    srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = response.data;
     return result;
   });
 
-  rpc.add("params/get", [&context](const Json& params, const WebRpc::Notify&) {
-    msgs::rcl_interfaces::GetParametersRequest request;
+  rpc.add("params/get", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+    srf_engine::msgs::rcl_interfaces::GetParametersRequest request;
     for (const auto& name : params["names"].as_array()) {
       request.names.push_back(name.as_string());
     }
     const std::string node_name = params["node"].as_string();
     const auto response = context.services().call<
-        msgs::rcl_interfaces::GetParametersRequest,
-        msgs::rcl_interfaces::GetParametersResponse>(node_name + "/get_parameters", request);
-    Json values = Json::object();
+        srf_engine::msgs::rcl_interfaces::GetParametersRequest,
+        srf_engine::msgs::rcl_interfaces::GetParametersResponse>(node_name + "/get_parameters", request);
+    srf_engine::Json values = srf_engine::Json::object();
     for (std::size_t i = 0; i < request.names.size() && i < response.values.size(); ++i) {
       values[request.names[i]] = parameter_value_json(response.values[i]);
     }
-    Json result = Json::object();
+    srf_engine::Json result = srf_engine::Json::object();
     result["values"] = std::move(values);
     return result;
   });
 
-  rpc.add("params/set", [&context](const Json& params, const WebRpc::Notify&) {
+  rpc.add("params/set", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
     const std::string node_name = params["node"].as_string();
     const auto requested = json_object_map(params["parameters"]);
     // 현재 타입을 먼저 읽어 int/double 구분을 보존한다.
-    msgs::rcl_interfaces::GetParametersRequest query;
+    srf_engine::msgs::rcl_interfaces::GetParametersRequest query;
     for (const auto& [name, value] : requested) {
       (void)value;
       query.names.push_back(name);
@@ -439,36 +439,36 @@ void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context) {
     std::map<std::string, std::uint8_t> hints;
     try {
       const auto current = context.services().call<
-          msgs::rcl_interfaces::GetParametersRequest,
-          msgs::rcl_interfaces::GetParametersResponse>(node_name + "/get_parameters", query);
+          srf_engine::msgs::rcl_interfaces::GetParametersRequest,
+          srf_engine::msgs::rcl_interfaces::GetParametersResponse>(node_name + "/get_parameters", query);
       for (std::size_t i = 0; i < query.names.size() && i < current.values.size(); ++i) {
         hints[query.names[i]] = current.values[i].type;
       }
     } catch (const std::exception&) {
     }
-    msgs::rcl_interfaces::SetParametersRequest request;
+    srf_engine::msgs::rcl_interfaces::SetParametersRequest request;
     for (const auto& [name, value] : requested) {
-      msgs::rcl_interfaces::Parameter parameter;
+      srf_engine::msgs::rcl_interfaces::Parameter parameter;
       parameter.name = name;
       parameter.value = json_parameter_value(value, hints.count(name) ? hints[name] : 0);
       request.parameters.push_back(std::move(parameter));
     }
     const auto response = context.services().call<
-        msgs::rcl_interfaces::SetParametersRequest,
-        msgs::rcl_interfaces::SetParametersResponse>(node_name + "/set_parameters", request);
-    Json results = Json::array();
+        srf_engine::msgs::rcl_interfaces::SetParametersRequest,
+        srf_engine::msgs::rcl_interfaces::SetParametersResponse>(node_name + "/set_parameters", request);
+    srf_engine::Json results = srf_engine::Json::array();
     for (const auto& item : response.results) {
-      Json entry = Json::object();
+      srf_engine::Json entry = srf_engine::Json::object();
       entry["successful"] = item.successful;
       entry["reason"] = item.reason;
       results.push(std::move(entry));
     }
-    Json result = Json::object();
+    srf_engine::Json result = srf_engine::Json::object();
     result["results"] = std::move(results);
     return result;
   });
 
-  rpc.add("controller/switch", [&context](const Json& params, const WebRpc::Notify&) {
+  rpc.add("controller/switch", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
     srf_engine::control::SwitchControllerRequest request;
     for (const auto& item : params["start"].as_array()) {
       request.start_controllers.push_back(item.as_string());
@@ -480,16 +480,16 @@ void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context) {
     const auto response = context.services().call<srf_engine::control::SwitchControllerRequest,
                                                   srf_engine::control::SwitchControllerResponse>(
         "controller_manager/switch_controller", request);
-    Json result = Json::object();
+    srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = response.ok;
     result["message"] = response.message;
     return result;
   });
 
-  rpc.add("rl/reload", [&context](const Json&, const WebRpc::Notify&) {
-    const auto response = context.services().call<msgs::TriggerRequest, msgs::TriggerResponse>(
-        "rl_nav_controller/reload", msgs::TriggerRequest{});
-    Json result = Json::object();
+  rpc.add("rl/reload", [&context](const srf_engine::Json&, const WebRpc::Notify&) {
+    const auto response = context.services().call<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>(
+        "rl_nav_controller/reload", srf_engine::msgs::TriggerRequest{});
+    srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = response.success;
     result["message"] = response.message;
     return result;

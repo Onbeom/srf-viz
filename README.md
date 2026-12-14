@@ -52,7 +52,7 @@ srf-viz needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine): 
 ### 4. Build
 
 ```bash
-cmake --build build -j
+cmake --build build -j 4
 ```
 
 ### 5. Test
@@ -93,7 +93,7 @@ FetchContent_Declare(srf_viz GIT_REPOSITORY https://github.com/dooboostore-robot
 FetchContent_MakeAvailable(srf_viz)
 
 add_executable(my_viewer main.cpp)              # e.g. a copy of apps/web/main.cpp
-target_link_libraries(my_viewer PRIVATE srf::viz_web)
+target_link_libraries(my_viewer PRIVATE srf_viz::web)
 ```
 
 Or as git submodules under `libs/` (what [srf-examples](https://github.com/dooboostore-robotics/srf-examples) does), engine first:
@@ -106,7 +106,7 @@ git submodule add https://github.com/dooboostore-robotics/srf-viz.git libs/srf-v
 ```cmake
 add_subdirectory(libs/srf-engine)
 add_subdirectory(libs/srf-viz)
-target_link_libraries(my_viewer PRIVATE srf::viz_web)   # srf::viz + srf::viz_plugins (Qt) · srf::viz_tui + srf::viz_tui_plugins (terminal)
+target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz::qt_plugins (Qt) · srf_viz::tui + srf_viz::tui_plugins (terminal)
 ```
 
 `GIT_TAG main` follows the latest commit; pin a commit hash for reproducible builds.
@@ -118,7 +118,7 @@ target_link_libraries(my_viewer PRIVATE srf::viz_web)   # srf::viz + srf::viz_pl
 - **It exits with `web: bind 실패` (bind failed)** — port 8080 is taken; use `--port 8081`.
 - **The page loads but stays empty with `--robot`** — the robot is not listening at that address (it needs a server port, e.g. the simulator's `--server 9000`), or it uses a token (`--token`).
 - **`CMake 3.25 or higher is required`** — install a newer CMake from [Kitware's APT repository](https://apt.kitware.com/) or with `pip install cmake`.
-- **The machine slows to a crawl or the compiler gets killed during the build** — with the default Makefile generator, `-j` without a number starts every compile job at once. Use `cmake --build build -j 4`, or configure with `-G Ninja`, which picks a sensible number by itself.
+- **The machine slows to a crawl or the compiler gets killed during the build** — with the default Makefile generator, `-j` without a number starts every compile job at once, which is why the build commands here say `-j 4`. Raise the number if you have more cores and RAM (about 1 GB per job), or configure with `-G Ninja`, which picks a sensible number by itself.
 
 ## Qt viewer
 
@@ -147,7 +147,7 @@ Panels: [docs/qt-plugins.md](docs/qt-plugins.md).
 
 ![Web viewer: map/scan/plugin panels](docs/images/web.png)
 
-A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON RPC over WebSocket; every panel is a JS plugin (`www/plugins/*.js`) with a C++ side, `srf::viz_web::VizWebPlugin`, whose `configure()` adds the topics, RPCs and static folder the panel needs — the same shape as the Qt and terminal plugins. Details: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
+A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON RPC over WebSocket; every panel is a JS plugin (`www/plugins/*.js`) with a C++ side, `srf_viz::web::VizWebPlugin`, whose `configure()` adds the topics, RPCs and static folder the panel needs — the same shape as the Qt and terminal plugins. Details: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
 
 ## Terminal viewer (works over SSH)
 
@@ -163,9 +163,9 @@ A project keeps its own viewer app — its `main` plus its own plugins — in it
 
 | Viewer | CMake variable | Link |
 |---|---|---|
-| Qt | `SRF_VIZ_PROJECT_DIR` | `srf::viz`, `srf::viz_plugins` |
-| Web | `SRF_VIZ_WEB_PROJECT_DIR` | `srf::viz_web` |
-| Terminal | `SRF_VIZ_TUI_PROJECT_DIR` | `srf::viz_tui`, `srf::viz_tui_plugins` |
+| Qt | `SRF_VIZ_PROJECT_DIR` | `srf_viz::qt`, `srf_viz::qt_plugins` |
+| Web | `SRF_VIZ_WEB_PROJECT_DIR` | `srf_viz::web` |
+| Terminal | `SRF_VIZ_TUI_PROJECT_DIR` | `srf_viz::tui`, `srf_viz::tui_plugins` |
 
 ```bash
 cmake -S srf-viz -B build -DSRF_VIZ_WEB_PROJECT_DIR=/path/to/my-ws/viz/web
@@ -180,9 +180,9 @@ The Qt viewer draws URDF meshes given as `package://<package>/<path>`. It looks 
 ## Layout
 
 ```
-include/srf/viz/        Qt viewer public headers (srf::viz, srf::viz_plugins)
-include/srf/viz_web/    web viewer gateway headers (srf::viz_web)
-include/srf/viz_tui/    terminal viewer headers (srf::viz_tui, srf::viz_tui_plugins)
+include/srf_viz/qt/     Qt viewer public headers (srf_viz::qt, srf_viz::qt_plugins)
+include/srf_viz/web/    web viewer gateway headers (srf_viz::web)
+include/srf_viz/tui/    terminal viewer headers (srf_viz::tui, srf_viz::tui_plugins)
 src/qt/  src/web/  src/tui/      implementation; built-in panels/tabs in src/qt/plugins/, src/tui/plugins/
 apps/qt/  apps/web/  apps/tui/   the stand-alone viewer executables (main.cpp)
 www/                    web viewer page: index.html, app.js (host API), style.css, plugins/*.js, vendor/

@@ -128,7 +128,7 @@ void ResourcesPlugin::refresh() {
     return;
   }
   const auto diagnostics = host_->model().diagnostics();
-  const auto sample = diagnostics ? nodes::parse_resources(*diagnostics) : std::nullopt;
+  const auto sample = diagnostics ? srf_engine::nodes::parse_resources(*diagnostics) : std::nullopt;
   if (!sample) {
     title_->setText("Resources: 없음 (로봇에 resource_monitor 노드가 없거나 아직 안 왔다)");
     return;

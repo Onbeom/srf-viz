@@ -25,7 +25,7 @@ class LogTab final : public ftxui::ComponentBase {
  public:
   explicit LogTab(TuiHost& host) {
     host.node().subscribe<srf_engine::msgs::Log>(
-        ROSOUT_TOPIC_NAME,
+        srf_engine::ROSOUT_TOPIC_NAME,
         [lines = lines_](const srf_engine::msgs::Log& log) {
           std::lock_guard<std::mutex> lock(lines->mutex);
           lines->logs.push_back(log);

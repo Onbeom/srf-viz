@@ -25,16 +25,16 @@ A viewer you can use over SSH on the robot, or on a device without a desktop. It
 
 ```cpp
 #include <ftxui/component/component.hpp>
-#include "srf/msgs.hpp"
-#include "srf/node.hpp"
-#include "srf/viz_tui/tui_plugin.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_viz/tui/tui_plugin.hpp"
 
-class SpeedPlugin final : public srf::viz_tui::TuiPlugin {
+class SpeedPlugin final : public srf_viz::tui::TuiPlugin {
  public:
   SpeedPlugin() : TuiPlugin({"speed", "Speed"}) {}
-  void initialize(srf::viz_tui::TuiHost& host) override {
+  void initialize(srf_viz::tui::TuiHost& host) override {
     // Subscription callbacks arrive on an executor thread → values shared with the screen need atomics/mutexes.
-    host.node().subscribe<srf::msgs::Odometry>("odom", [speed = speed_](const srf::msgs::Odometry& odom) {
+    host.node().subscribe<srf_engine::msgs::Odometry>("odom", [speed = speed_](const srf_engine::msgs::Odometry& odom) {
       *speed = odom.twist.twist.linear.x;
     });
     host.add_tab("Speed", ftxui::Renderer([speed = speed_] {  // the screen redraws every 0.1 s
@@ -56,11 +56,11 @@ class SpeedPlugin final : public srf::viz_tui::TuiPlugin {
 As with `qt/`, the project owns its `main` and puts the core plugins plus its own into the registry.
 
 ```cpp
-srf::viz_tui::TuiPluginRegistry registry;
-srf::viz_tui::register_core_tui_plugins(registry);
+srf_viz::tui::TuiPluginRegistry registry;
+srf_viz::tui::register_core_tui_plugins(registry);
 registry.add("speed", [] { return std::make_unique<SpeedPlugin>(); });
-// ... srf::App app(nullptr, network);
-return srf::viz_tui::VizTui(options, std::move(registry), app.context()).run();
+// ... srf_engine::App app(nullptr, network);
+return srf_viz::tui::VizTui(options, std::move(registry), app.context()).run();
 ```
 
 ```bash
@@ -70,5 +70,5 @@ cmake -S srf-viz -B build -DSRF_VIZ_TUI_PROJECT_DIR=/path/to/my-ws/viz/tui   # t
 ```cmake
 # my-ws/viz/tui/CMakeLists.txt
 add_executable(my_viz_tui main.cpp speed_plugin.cpp)
-target_link_libraries(my_viz_tui PRIVATE srf::viz_tui_plugins)
+target_link_libraries(my_viz_tui PRIVATE srf_viz::tui_plugins)
 ```

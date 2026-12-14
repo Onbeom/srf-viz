@@ -41,7 +41,7 @@ flowchart LR
 ## Usage
 
 ```bash
-cmake --build build --target srf_viz_web -j
+cmake --build build --target srf_viz_web -j 4
 ./build/web/srf_viz_web --robot 192.168.0.10:9000            # → http://localhost:8080/
 ./build/web/srf_viz_web --robot 127.0.0.1:9310 --port 8110 --bind 127.0.0.1
 ```
@@ -86,7 +86,7 @@ The current tab, Displays and follow state are kept in the URL (`?view=map&tab=n
 | `markers` | `지도 마커 · 구역` (Map markers · zones) | Place, draw, edit and save named 3D poses (markers) and zones (polygon prisms, boxes, spheres; `keepout`/`speed`/`info`), shown in 2D and 3D | `map_markers` / `markers/upsert`·`remove`·`save` |
 | `scheduler` | `스케줄` (Schedule) | Send action goals at set times, like crontab: task list, running instances, history; add, enable/disable, run now, cancel, delete | `scheduler/status` / `scheduler/call` |
 
-- The navigation and map panels (`slam`, `navigation`, `mapeditor`) and their RPCs (`nav/*`, `map/*`) are web plugins of [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins): a project gateway adds them with `srf::nav::viz::register_web_plugins(registry, {"slam", "navigation"})`. The core viewer's click-to-go and cancel (`app.js`) call `nav/*` and work once `navigation` is registered.
+- The navigation and map panels (`slam`, `navigation`, `mapeditor`) and their RPCs (`nav/*`, `map/*`) are web plugins of [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins): a project gateway adds them with `srf_nav::viz::register_web_plugins(registry, {"slam", "navigation"})`. The core viewer's click-to-go and cancel (`app.js`) call `nav/*` and work once `navigation` is registered.
 - `srf_viz_web` enables `teleop, diagnostics, markers, resources`. **It does not enable `scheduler`** — the gateway main of a project that has a scheduler node enables it with `register_core_web_plugins(registry, {..., "scheduler"})`.
 - If a plugin creates no panels, its tab disappears.
 
@@ -186,24 +186,24 @@ The browser fetches `/plugins.json`, `import()`s each `module` and calls `init(h
 
 ### The C++ side — `VizWebPlugin`
 
-Each web plugin is also a C++ class, the same shape as the Qt (`srf::viz::VizPlugin`) and terminal (`srf::viz_tui::TuiPlugin`) plugins. `VizWeb::initialize()` creates every registered plugin and calls its `configure(VizWebHost&)` before it starts serving, so the plugin's topics, RPCs and files are in place for the first browser:
+Each web plugin is also a C++ class, the same shape as the Qt (`srf_viz::qt::VizPlugin`) and terminal (`srf_viz::tui::TuiPlugin`) plugins. `VizWeb::initialize()` creates every registered plugin and calls its `configure(VizWebHost&)` before it starts serving, so the plugin's topics, RPCs and files are in place for the first browser:
 
 | `VizWebHost` | What it does |
 |---|---|
 | `add_topic(TopicSpec)` | Forward a topic to the browser (merged into `VizWebOptions::forward_topics`; same name → replaced) |
 | `rpc()` | The `WebRpc` — add handlers for this plugin's browser calls |
 | `add_www(folder)` | Serve a static folder. Lookup order: `overlay_root` (the app's www) → plugin folders (in the order added) → core www |
-| `context()` | The gateway's `srf::Context` |
+| `context()` | The gateway's `srf_engine::Context` |
 
 ```cpp
-#include "srf/viz_web/viz_web_plugins.hpp"
+#include "srf_viz/web/viz_web_plugins.hpp"
 
-class BatteryWebPlugin final : public srf::viz_web::VizWebPlugin {
+class BatteryWebPlugin final : public srf_viz::web::VizWebPlugin {
  public:
   BatteryWebPlugin() : VizWebPlugin({"battery", "Battery", "/plugins/battery.js"}) {}
-  void configure(srf::viz_web::VizWebHost& host) override {
+  void configure(srf_viz::web::VizWebHost& host) override {
     host.add_www(BATTERY_WWW_DIR);  // holds plugins/battery.js
-    host.add_topic({"battery_status", srf::net::Kind::String, srf::QOS_LATCHED});
+    host.add_topic({"battery_status", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});
   }
 };
 
@@ -244,32 +244,32 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 To add plugins, topics or RPCs, the project owns its own main (same shape as `srf_viz_web`'s `main.cpp`):
 
 ```cpp
-#include "srf/app.hpp"
-#include "srf/viz_web/viz_web.hpp"
-#include "srf/viz_web/viz_web_cli.hpp"
+#include "srf_engine/app.hpp"
+#include "srf_viz/web/viz_web.hpp"
+#include "srf_viz/web/viz_web_cli.hpp"
 
 int main(int argc, char** argv) {
-  srf::viz_web::VizWebOptions options;
+  srf_viz::web::VizWebOptions options;
   bool help = false;
   std::string error;
-  if (!srf::viz_web::parse_viz_web_options(argc, argv, options, help, error)) return 1;
+  if (!srf_viz::web::parse_viz_web_options(argc, argv, options, help, error)) return 1;
   if (help) return 0;
   options.overlay_root = MY_WWW_DIR;     // look in my www first (before plugin folders and the core www)
-  options.forward_topics.push_back({"battery_status", srf::net::Kind::String, srf::QOS_LATCHED});
+  options.forward_topics.push_back({"battery_status", srf_engine::net::Kind::String, srf_engine::QOS_LATCHED});
 
-  srf::viz_web::VizWebPluginRegistry registry;
-  srf::nav::viz::register_web_plugins(registry, {"slam", "navigation"});   // srf-nav (link srf::nav_viz_web)
-  srf::viz_web::register_core_web_plugins(registry, {"teleop", "markers", "scheduler"});
+  srf_viz::web::VizWebPluginRegistry registry;
+  srf_nav::viz::register_web_plugins(registry, {"slam", "navigation"});   // srf-nav (link srf_nav::viz_web)
+  srf_viz::web::register_core_web_plugins(registry, {"teleop", "markers", "scheduler"});
   registry.add("battery", "Battery", "/plugins/battery.js");
 
-  srf::net::PeerNetworkOptions network;
+  srf_engine::net::PeerNetworkOptions network;
   network.name = "my_viz_web";
   network.add_server(options.robot_host, options.robot_port);
   network.token = options.token;
-  srf::App app(nullptr, network);
-  srf::viz_web::VizWeb web(std::move(options), std::move(registry), app.context());
-  web.rpc().add("battery/reset", [&](const srf::Json& params, const srf::viz_web::WebRpc::Notify&) {
-    return srf::Json::object();          // my RPC
+  srf_engine::App app(nullptr, network);
+  srf_viz::web::VizWeb web(std::move(options), std::move(registry), app.context());
+  web.rpc().add("battery/reset", [&](const srf_engine::Json& params, const srf_viz::web::WebRpc::Notify&) {
+    return srf_engine::Json::object();          // my RPC
   });
   if (!web.initialize(error)) return 1;
   return web.run();
@@ -282,7 +282,7 @@ cmake -S srf-viz -B build -DSRF_VIZ_WEB_PROJECT_DIR=/path/to/my-ws/viz/web   # t
 
 ```cmake
 add_executable(my_viz_web main.cpp)
-target_link_libraries(my_viz_web PRIVATE srf::viz_web)
+target_link_libraries(my_viz_web PRIVATE srf_viz::web)
 ```
 
 ## Caveats and limits
@@ -302,7 +302,7 @@ target_link_libraries(my_viz_web PRIVATE srf::viz_web)
 ## Source locations
 
 - [`apps/web/main.cpp`](../apps/web/main.cpp) — `srf_viz_web`
-- [`include/srf/viz_web/`](../include/srf/viz_web/) — `viz_web.hpp` (VizWeb, VizWebOptions), `viz_web_cli.hpp`, `viz_web_plugins.hpp`, `context_link.hpp`, `web_rpc.hpp`, `http_server.hpp`, `websocket.hpp`
+- [`include/srf_viz/web/`](../include/srf_viz/web/) — `viz_web.hpp` (VizWeb, VizWebOptions), `viz_web_cli.hpp`, `viz_web_plugins.hpp`, `context_link.hpp`, `web_rpc.hpp`, `http_server.hpp`, `websocket.hpp`
 - [`src/web/`](../src/web/) — implementation (`viz_web.cpp` default topic list, `web_rpc.cpp` default RPCs, `http_server.cpp` caching and thinning)
 - [`www/`](../web/www/) — `index.html`, `app.js` (host API), `style.css`, `plugins/*.js`
-- [`net_protocol.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf/net/net_protocol.hpp) (srf-engine) — frame types and kind numbers
+- [`net_protocol.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf_engine/net/net_protocol.hpp) (srf-engine) — frame types and kind numbers

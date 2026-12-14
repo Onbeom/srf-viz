@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Headers, namespaces and CMake targets renamed under `srf_viz`: Qt `srf_viz/qt/...`, `srf_viz::qt`, targets `srf_viz::qt` and `srf_viz::qt_plugins`; web `srf_viz/web/...`, `srf_viz::web`, target `srf_viz::web`; terminal `srf_viz/tui/...`, `srf_viz::tui`, targets `srf_viz::tui` and `srf_viz::tui_plugins` (were `srf/viz*`, `srf::viz*`). Engine types are `srf_engine::` (ROS-style: repo name = include folder = namespace = CMake target). Wire, topic, service and action names are unchanged.
 - One-step build: srf-engine is fetched from GitHub when it is not next to the repo (`SRF_ENGINE_GIT_TAG`, default `main`); README quick start in one command line.
 
 ### Added

@@ -20,7 +20,7 @@ class WebRpc {
   // 같은 브라우저 클라이언트로 보내는 응답/이벤트.
   using Reply = std::function<void(std::string)>;
   using Notify = std::function<void(const std::string& event, const srf_engine::Json& params)>;
-  using Handler = std::function<Json(const Json& params, const Notify& notify)>;
+  using Handler = std::function<srf_engine::Json(const srf_engine::Json& params, const Notify& notify)>;
 
   explicit WebRpc(srf_engine::Context& context);
   ~WebRpc();

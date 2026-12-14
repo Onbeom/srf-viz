@@ -33,7 +33,7 @@ VizModel::VizModel(srf_engine::Context& context)
   node_.subscribe<srf_engine::msgs::DiagnosticArray>(
       "diagnostics", [this](const srf_engine::msgs::DiagnosticArray& message) { store_diagnostics(message); },
       srf_engine::QOS_DEFAULT);
-  subscribe_latest<srf_engine::msgs::String>(ROBOT_DESCRIPTION_TOPIC_NAME, robot_description_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::String>(srf_engine::ROBOT_DESCRIPTION_TOPIC_NAME, robot_description_, srf_engine::QOS_LATCHED);
   subscribe_latest<srf_engine::msgs::String>("map_list", map_list_, srf_engine::QOS_LATCHED);
   subscribe_latest<srf_engine::msgs::String>("map_status", map_status_, srf_engine::QOS_LATCHED);
   subscribe_latest<srf_engine::msgs::String>("goal_status", goal_status_, srf_engine::QOS_LATCHED);
@@ -47,8 +47,8 @@ VizModel::VizModel(srf_engine::Context& context)
   subscribe_latest<srf_engine::msgs::Path>("moveit_path", moveit_path_, srf_engine::QOS_DEFAULT);
   subscribe_latest<srf_engine::msgs::JointState>("joint_states", joint_states_, srf_engine::QOS_DEFAULT);
   subscribe_latest<srf_engine::msgs::String>("slam_status", slam_status_, srf_engine::QOS_LATCHED);
-  subscribe_stats_only(TF_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF);
-  subscribe_stats_only(TF_STATIC_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF_STATIC);
+  subscribe_stats_only(srf_engine::TF_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF);
+  subscribe_stats_only(srf_engine::TF_STATIC_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF_STATIC);
   subscribe_stats_only(kRosoutTopic, "rcl_interfaces/Log", srf_engine::QOS_DEFAULT);
   node_.subscribe<srf_engine::msgs::Log>(kRosoutTopic, [this](const srf_engine::msgs::Log& log) { store_log(log); }, srf_engine::QOS_DEFAULT);
 }
@@ -62,7 +62,7 @@ void VizModel::subscribe_stats_only(const std::string& topic, const std::string&
     std::lock_guard<std::mutex> lock(mutex_);
     stats_[topic] = Stat{type, 0, 0.0, 0.0};
   }
-  if (topic == TF_TOPIC_NAME) {
+  if (topic == srf_engine::TF_TOPIC_NAME) {
     node_.subscribe<srf_engine::msgs::TFMessage>(
         topic,
         [this, topic](const srf_engine::msgs::TFMessage&) {
@@ -76,7 +76,7 @@ void VizModel::subscribe_stats_only(const std::string& topic, const std::string&
           stat.last = now;
         },
         qos);
-  } else if (topic == TF_STATIC_TOPIC_NAME) {
+  } else if (topic == srf_engine::TF_STATIC_TOPIC_NAME) {
     node_.subscribe<srf_engine::msgs::TFMessage>(
         topic,
         [this, topic](const srf_engine::msgs::TFMessage&) {
@@ -175,94 +175,94 @@ std::shared_ptr<const srf_engine::msgs::OccupancyGrid> VizModel::global_costmap(
   std::lock_guard<std::mutex> lock(mutex_);
   return global_costmap_;
 }
-std::shared_ptr<const msgs::OccupancyGrid> VizModel::local_costmap() const {
+std::shared_ptr<const srf_engine::msgs::OccupancyGrid> VizModel::local_costmap() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return local_costmap_;
 }
-std::shared_ptr<const msgs::Path> VizModel::plan() const {
+std::shared_ptr<const srf_engine::msgs::Path> VizModel::plan() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return plan_;
 }
-std::shared_ptr<const msgs::Path> VizModel::local_plan() const {
+std::shared_ptr<const srf_engine::msgs::Path> VizModel::local_plan() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return local_plan_;
 }
-std::shared_ptr<const msgs::DiagnosticArray> VizModel::diagnostics() const {
+std::shared_ptr<const srf_engine::msgs::DiagnosticArray> VizModel::diagnostics() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return diagnostics_;
 }
-std::shared_ptr<const msgs::String> VizModel::robot_description() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::robot_description() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return robot_description_;
 }
 
-std::shared_ptr<const msgs::String> VizModel::map_list() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::map_list() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return map_list_;
 }
 
-std::shared_ptr<const msgs::String> VizModel::map_status() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::map_status() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return map_status_;
 }
 
-std::shared_ptr<const msgs::String> VizModel::goal_status() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::goal_status() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return goal_status_;
 }
 
-std::shared_ptr<const msgs::String> VizModel::collision_status() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::collision_status() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return collision_status_;
 }
 
-std::shared_ptr<const msgs::String> VizModel::arm_status() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::arm_status() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return arm_status_;
 }
 
-std::shared_ptr<const msgs::String> VizModel::rl_nav_status() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::rl_nav_status() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return rl_nav_status_;
 }
 
-std::shared_ptr<const msgs::String> VizModel::moveit_status() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::moveit_status() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return moveit_status_;
 }
 
-std::shared_ptr<const msgs::String> VizModel::moveit_state() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::moveit_state() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return moveit_state_;
 }
 
-std::shared_ptr<const msgs::PoseStamped> VizModel::moveit_target_pose() const {
+std::shared_ptr<const srf_engine::msgs::PoseStamped> VizModel::moveit_target_pose() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return moveit_target_pose_;
 }
 
-std::shared_ptr<const msgs::Path> VizModel::moveit_arm() const {
+std::shared_ptr<const srf_engine::msgs::Path> VizModel::moveit_arm() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return moveit_arm_;
 }
 
-std::shared_ptr<const msgs::Path> VizModel::moveit_path() const {
+std::shared_ptr<const srf_engine::msgs::Path> VizModel::moveit_path() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return moveit_path_;
 }
 
-std::shared_ptr<const msgs::JointState> VizModel::joint_states() const {
+std::shared_ptr<const srf_engine::msgs::JointState> VizModel::joint_states() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return joint_states_;
 }
 
-std::shared_ptr<const msgs::String> VizModel::slam_status() const {
+std::shared_ptr<const srf_engine::msgs::String> VizModel::slam_status() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return slam_status_;
 }
 
 
-std::vector<msgs::Log> VizModel::logs() const {
+std::vector<srf_engine::msgs::Log> VizModel::logs() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return {logs_.begin(), logs_.end()};
 }
@@ -280,19 +280,19 @@ std::vector<VizModel::TopicRow> VizModel::topic_rows() const {
   return rows;
 }
 
-std::optional<msgs::PoseStamped> VizModel::pose_in_fixed(const std::string& frame, std::optional<double> stamp) const {
+std::optional<srf_engine::msgs::PoseStamped> VizModel::pose_in_fixed(const std::string& frame, std::optional<double> stamp) const {
   if (frame.empty() || frame == fixed_frame_) {
-    msgs::PoseStamped pose;
+    srf_engine::msgs::PoseStamped pose;
     pose.header.frame_id = fixed_frame_;
     pose.pose.orientation.w = 1.0;
     return pose;
   }
   const auto lookup = [&](const std::string& target) {
     try {
-      return std::optional<msgs::TransformStamped>(
+      return std::optional<srf_engine::msgs::TransformStamped>(
           buffer_.lookup_transform(target, frame, stamp));
-    } catch (const TransformException&) {
-      return std::optional<msgs::TransformStamped>{};
+    } catch (const srf_engine::TransformException&) {
+      return std::optional<srf_engine::msgs::TransformStamped>{};
     }
   };
   auto transform = lookup(fixed_frame_);
@@ -304,7 +304,7 @@ std::optional<msgs::PoseStamped> VizModel::pose_in_fixed(const std::string& fram
   if (!transform) {
     return std::nullopt;
   }
-  msgs::PoseStamped pose;
+  srf_engine::msgs::PoseStamped pose;
   pose.header.stamp = transform->header.stamp;
   pose.header.frame_id = fixed_frame_;
   pose.pose.position = {transform->transform.translation.x, transform->transform.translation.y,
@@ -313,17 +313,17 @@ std::optional<msgs::PoseStamped> VizModel::pose_in_fixed(const std::string& fram
   return pose;
 }
 
-std::optional<msgs::TransformStamped> VizModel::transform_in_fixed(const std::string& frame) const {
+std::optional<srf_engine::msgs::TransformStamped> VizModel::transform_in_fixed(const std::string& frame) const {
   if (frame.empty()) {
     return std::nullopt;
   }
   try {
     return buffer_.lookup_transform(fixed_frame_, frame, std::nullopt);
-  } catch (const TransformException&) {
+  } catch (const srf_engine::TransformException&) {
     if (fixed_frame_ == "map") {
       try {
         return buffer_.lookup_transform("odom", frame, std::nullopt);
-      } catch (const TransformException&) {
+      } catch (const srf_engine::TransformException&) {
       }
     }
     return std::nullopt;
@@ -331,14 +331,14 @@ std::optional<msgs::TransformStamped> VizModel::transform_in_fixed(const std::st
 }
 
 bool VizModel::set_parameters(const std::string& node_name,
-                              const std::map<std::string, ParamValue>& values,
+                              const std::map<std::string, srf_engine::ParamValue>& values,
                               std::string& error) {
-  using namespace msgs::rcl_interfaces;
+  using namespace srf_engine::msgs::rcl_interfaces;
   SetParametersRequest request;
   for (const auto& [name, value] : values) {
-    msgs::rcl_interfaces::Parameter parameter;
+    srf_engine::msgs::rcl_interfaces::Parameter parameter;
     parameter.name = name;
-    parameter.value = parameter_value_message(value);
+    parameter.value = srf_engine::parameter_value_message(value);
     request.parameters.push_back(std::move(parameter));
   }
   try {
@@ -358,9 +358,9 @@ bool VizModel::set_parameters(const std::string& node_name,
   }
 }
 
-std::optional<ParamValue> VizModel::get_parameter(const std::string& node_name,
+std::optional<srf_engine::ParamValue> VizModel::get_parameter(const std::string& node_name,
                                                   const std::string& name) {
-  using namespace msgs::rcl_interfaces;
+  using namespace srf_engine::msgs::rcl_interfaces;
   GetParametersRequest request;
   request.names = {name};
   try {
@@ -371,7 +371,7 @@ std::optional<ParamValue> VizModel::get_parameter(const std::string& node_name,
         response.values[0].type == static_cast<std::uint8_t>(ParameterType::NotSet)) {
       return std::nullopt;
     }
-    return param_value_from_message(response.values[0]);
+    return srf_engine::param_value_from_message(response.values[0]);
   } catch (const std::exception&) {
     return std::nullopt;
   }
@@ -399,8 +399,8 @@ bool VizModel::switch_controller(const std::vector<std::string>& start,
 
 bool VizModel::trigger(const std::string& service, std::string& message) {
   try {
-    const auto response = node_.call_service<msgs::TriggerRequest, msgs::TriggerResponse>(
-        service, msgs::TriggerRequest{});
+    const auto response = node_.call_service<srf_engine::msgs::TriggerRequest, srf_engine::msgs::TriggerResponse>(
+        service, srf_engine::msgs::TriggerRequest{});
     message = response.message;
     return response.success;
   } catch (const std::exception& exception) {
@@ -410,12 +410,12 @@ bool VizModel::trigger(const std::string& service, std::string& message) {
 }
 
 void VizModel::publish_cmd_vel(double linear, double angular) {
-  msgs::Twist twist;
+  srf_engine::msgs::Twist twist;
   twist.linear.x = linear;
   twist.angular.z = angular;
   // twist_mux의 teleop priority(100)를 타도록 cmd_vel_teleop로 보낸다.
   // cmd_vel로 직접 보내면 smoother/collision monitor 출력과 경쟁한다.
-  node_.publish("cmd_vel_teleop", twist, QOS_COMMAND);
+  node_.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND);
 }
 
 }  // namespace srf_viz::qt
