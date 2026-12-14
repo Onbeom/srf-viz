@@ -69,7 +69,7 @@ You should see `100% tests passed, 0 tests failed out of 2` (`srf_viz_web_tests`
 ./build/web/srf_viz_web --port 8080
 ```
 
-Open <http://localhost:8080/> in a browser: the viewer page loads with its panels and an empty grid — nothing is attached yet. Stop it with Ctrl-C. To watch a robot, start one that listens for peers and point the viewer at it with `--robot HOST:PORT` — for example the [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator#getting-started) demo:
+It prints `[viz-web] http://localhost:8080/  (robot 127.0.0.1:9000)`. Open <http://localhost:8080/> in a browser: the viewer page loads with its panels and an empty grid — it waits for a robot at `127.0.0.1:9000` (the default; nothing is running there yet). Stop it with Ctrl-C. To watch a robot, start one that listens for peers and point the viewer at it with `--robot HOST:PORT` — for example the [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator#getting-started) demo:
 
 ```
 ./build/srf_simulator --server 9000                             # in srf-simulator
@@ -118,6 +118,7 @@ target_link_libraries(my_viewer PRIVATE srf::viz_web)   # srf::viz + srf::viz_pl
 - **It exits with `web: bind 실패` (bind failed)** — port 8080 is taken; use `--port 8081`.
 - **The page loads but stays empty with `--robot`** — the robot is not listening at that address (it needs a server port, e.g. the simulator's `--server 9000`), or it uses a token (`--token`).
 - **`CMake 3.25 or higher is required`** — install a newer CMake from [Kitware's APT repository](https://apt.kitware.com/) or with `pip install cmake`.
+- **The machine slows to a crawl or the compiler gets killed during the build** — with the default Makefile generator, `-j` without a number starts every compile job at once. Use `cmake --build build -j 4`, or configure with `-G Ninja`, which picks a sensible number by itself.
 
 ## Qt viewer
 
