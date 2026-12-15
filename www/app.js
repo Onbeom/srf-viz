@@ -5,7 +5,7 @@ const textEncoder = new TextEncoder();
 const KIND_NAMES = {
   1: 'Twist', 2: 'String', 3: 'TF', 4: 'Scan', 5: 'Imu', 6: 'Odom',
   7: 'JointState', 8: 'Grid', 9: 'Path', 10: 'Diagnostics', 11: 'Log',
-  12: 'Pose', 13: 'PoseCov', 14: 'Empty', 15: 'Bool', 17: 'Image', 19: 'MapMarkers', 20: 'DiagnosticStatus',
+  12: 'Pose', 13: 'PoseCov', 14: 'Empty', 15: 'Bool', 17: 'Image', 19: 'MapMarkers', 20: 'DiagnosticStatus', 21: 'PointCloud2',
 };
 
 const state = {
@@ -29,6 +29,7 @@ const teleopSpeeds = { linear: 0.18, angular: 0.8 };
 const topicCatalog = new Map();
 const topicEntries = new Map();
 let openTopicName = '';
+let topicEchoPaused = false;  // 토픽 창의 "마지막 메시지" 멈춤 (읽는 동안 안 바뀌게)
 let modalLastUpdate = 0;
 const taggedTopics = new Set();
 const registeredTopics = new Map();  // 플러그인이 등록한 topic (재연결 때 게이트웨이가 비어 있어도 다시 등록한다)
@@ -264,6 +265,23 @@ function decodeFrame(buffer) {
       const status = [];
       for (let index = 0; index < count; ++index) status.push(readDiagnosticStatus(reader));
       value = { header, status };
+      break;
+    }
+    case 21: {  // sensor_msgs/PointCloud2 — data 는 점 point_step 바이트씩 (fields 가 x·y·z·rgb 자리)
+      const header = readHeader(reader);
+      const height = reader.u32();
+      const width = reader.u32();
+      const fields = [];
+      const fieldCount = reader.u32();
+      for (let index = 0; index < fieldCount; ++index) {
+        fields.push({ name: reader.str(), offset: reader.u32(), datatype: reader.u8(), count: reader.u32() });
+      }
+      const is_bigendian = reader.u8() !== 0;
+      const point_step = reader.u32();
+      const row_step = reader.u32();
+      const data = reader.bytes(reader.u32());
+      const is_dense = reader.u8() !== 0;
+      value = { header, height, width, fields, is_bigendian, point_step, row_step, data, is_dense };
       break;
     }
     case 20:  // diagnostic_msgs/DiagnosticStatus (diagnostics_toplevel_state)
@@ -1041,7 +1059,7 @@ function activateView(id) {
     : id === 'moveit'
       ? 'TCP 마커 드래그 X/Y · Shift+Z · Ctrl+Pitch · Plan/Execute는 control-panel'
       : id === 'camera'
-        ? 'RealSense D435 · color(JPEG) / depth(16UC1) · 상단 fps 확인'
+        ? ''  // Camera 화면은 창마다 아래 줄에 설명을 둔다 (화면 위에 떠서 창과 겹치지 않게)
         : 'drag pan · wheel zoom · click 2D goal · WASD teleop';
   const tools = $('view-tools');
   if (tools) {
@@ -1097,6 +1115,7 @@ function topicMetaText(info) {
 
 function openTopicModal(info) {
   openTopicName = info.name;
+  topicEchoPaused = false;
   const modal = $('topic-modal');
   if (!modal) return;
   modal.hidden = false;
@@ -1160,7 +1179,74 @@ function renderTopicModal(info) {
   });
   toggle.append(checkbox, document.createTextNode(' subscribed'));
   body.append(toggle);
+
+  // 마지막 메시지 (ros2 topic echo 처럼): 0.5초마다 고친다. 큰 바이트 배열은 크기만, 긴 배열은 앞부분만
+  const echoHead = document.createElement('label');
+  echoHead.className = 'topic-modal-toggle';
+  const pause = document.createElement('input');
+  pause.type = 'checkbox';
+  pause.checked = topicEchoPaused;
+  pause.addEventListener('change', () => { topicEchoPaused = pause.checked; });
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'topic-modal-copy';
+  copy.textContent = '복사';
+  copy.title = '마지막 메시지 전체를 복사 (화면에서 잘린 뒷부분까지)';
+  copy.addEventListener('click', async (event) => {
+    event.preventDefault();  // label 안이라 멈춤 체크박스가 같이 눌리지 않게
+    const ok = await copyText(topicEchoText(state.latest.get(info.name), Infinity));
+    toast(ok ? `${info.name} 메시지를 복사했다` : '복사하지 못했다');
+  });
+  echoHead.append(document.createTextNode('마지막 메시지 · '), pause, document.createTextNode(' 멈춤'), copy);
+  const echo = document.createElement('pre');
+  echo.id = 'topic-modal-echo';
+  echo.className = 'topic-modal-echo';
+  body.append(echoHead, echo);
+  updateTopicEcho(true);
 }
+
+// http://<로봇 IP> 처럼 보안 컨텍스트가 아니면 navigator.clipboard 가 없다 → 숨긴 textarea 로 복사
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* 아래 방법으로 */ }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.style.position = 'fixed';
+  area.style.opacity = '0';
+  document.body.append(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  area.remove();
+  return ok;
+}
+
+// limit = Infinity (복사): 배열 · 소수를 줄이지 않고 전부. 바이트 배열 (영상 · 클라우드) 만 크기로
+function topicEchoText(value, limit = 40000) {
+  if (value === undefined) return '(아직 받은 메시지 없음 — subscribed 를 켜야 온다)';
+  if (value === null) return '(이 종류는 브라우저가 풀지 못한다)';
+  // String 토픽의 JSON 은 풀어서 보여 준다 (diagnostics 상태 · 노드 상태 JSON 등)
+  if (typeof value.data === 'string' && Object.keys(value).length === 1) {
+    try { value = { data: JSON.parse(value.data) }; } catch { /* 글자 그대로 */ }
+  }
+  const text = JSON.stringify(value, (key, v) => {
+    if (ArrayBuffer.isView(v)) return `<${v.length.toLocaleString()} bytes>`;
+    if (limit !== Infinity && Array.isArray(v) && v.length > 32) return [...v.slice(0, 32), `… 모두 ${v.length.toLocaleString()} 개`];
+    if (limit !== Infinity && typeof v === 'number' && !Number.isInteger(v)) return Number(v.toPrecision(6));
+    return v;
+  }, 2);
+  return text.length > limit ? `${text.slice(0, limit)}\n… (${text.length.toLocaleString()} 자 중 앞부분)` : text;
+}
+
+function updateTopicEcho(force = false) {
+  if (!openTopicName || (topicEchoPaused && !force)) return;
+  const echo = $('topic-modal-echo');
+  if (echo) echo.textContent = topicEchoText(state.latest.get(openTopicName));
+}
+setInterval(updateTopicEcho, 500);
 
 function refreshOpenTopicModal() {
   if (!openTopicName) return;
