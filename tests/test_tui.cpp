@@ -20,9 +20,8 @@ int main() {
 
   TuiPluginRegistry registry;
   register_core_tui_plugins(registry);
-  assert((registry.ids() == std::vector<std::string>{"topics", "teleop", "log", "resources"}));
+  assert((registry.ids() == std::vector<std::string>{"topics", "teleop", "log"}));
   assert(registry.create("teleop")->info().id == "teleop");
-  assert(registry.create("resources")->info().id == "resources");
   assert(registry.create("nope") == nullptr);
 
   VizTuiOptions options;

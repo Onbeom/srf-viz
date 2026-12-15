@@ -122,7 +122,7 @@ target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz:
 
 ## Qt viewer
 
-Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, plugin panels (`teleop`, `resources`; `slam` and `navigation` from [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins), `manipulator` from [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin)), remote mode.
+Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, plugin panels (`teleop`; `resources` from [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent), `slam` and `navigation` from [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins), `manipulator` from [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin)), remote mode.
 
 ```bash
 ./build/qt/srf_viz_app --server 127.0.0.1:9000     # attach to a robot; --plugins a,b,… · --tab 3d|map|moveit

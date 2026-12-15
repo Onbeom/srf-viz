@@ -19,7 +19,7 @@ A viewer you can use over SSH on the robot, or on a device without a desktop. It
 | `topics` | `토픽` (Topics) | The robot's topic list. Subscribes to **only the one** you select and shows rate, size, count and content (JSON). It never subscribes to everything, so cameras and maps don't saturate the link |
 | `teleop` | `주행` (Drive) | `w/s` speed · `a/d` turn · space to stop. Sends on `cmd_vel_teleop` (twist_mux teleop priority) every 0.1 s |
 | `log` | `로그` (Log) | Last 1000 lines of `rosout`. `d/i/w/e` for all/INFO+/WARN+/ERROR+ |
-| `resources` | `자원` (Resources) | Gauges for the device's CPU, per-core, RAM, swap, GPU and VRAM, temperatures, this process's CPU and RSS, and a 60-second block graph. Reads the `Resources` entry in `diagnostics` (the `resource_monitor` node) |
+| `resources` | `자원` (Resources) | Moved to [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent)'s `viz/tui`: `srf_system_agent::viz::register_tui_plugins(registry)`, target `srf_system_agent::viz_tui` |
 
 ## Writing a plugin
 

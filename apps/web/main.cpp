@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
   // Core web viewer plugins. Navigation / map panels come from srf-nav's viz/web; project gateways add their own.
   srf_viz::web::VizWebPluginRegistry registry;
   srf_viz::web::register_core_web_plugins(registry,
-                                            {"teleop", "diagnostics", "markers", "resources"});
+                                            {"teleop", "diagnostics", "markers"});
 
   srf_engine::net::PeerNetworkOptions network;
   network.name = "srf_viz_web";

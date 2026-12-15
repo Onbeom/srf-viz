@@ -21,7 +21,7 @@ If you need desktop performance or MoveIt-style panels, use the [Qt viewer](../R
 flowchart LR
   subgraph BROWSER["Browser (one or more)"]
     APP["app.js<br/>Map · 3D · Displays · Topics"]
-    PLG["plugins/*.js<br/>teleop · diagnostics · markers<br/>scheduler · resources (+ library / project panels)"]
+    PLG["plugins/*.js<br/>teleop · diagnostics · markers<br/>scheduler (+ library / project panels)"]
     PLG -- "host API" --> APP
   end
   subgraph GW["srf_viz_web (gateway)"]
@@ -82,12 +82,12 @@ The current tab, Displays and follow state are kept in the URL (`?view=map&tab=n
 |---|---|---|---|
 | `teleop` | Teleop | Direction buttons and STOP, speed sliders (0.05–0.30 m/s, 0.3–1.8 rad/s). Same speed as keyboard WASD | publishes `cmd_vel_teleop` |
 | `diagnostics` | Diagnostics | Merges `DiagnosticArray` into the latest value per `status.name`, shown as OK/WARN/ERROR/STALE | `diagnostics` |
-| `resources` | Resources | The device's CPU (per core), RAM, swap, GPU, VRAM and temperatures, this process's CPU and RSS, and a 2-minute graph. Colors change at 85/90% thresholds; after 4 s without data it shows `끊김` ("disconnected") | the `Resources` entry in `diagnostics` (`resource_monitor` node) |
+| `resources` | Resources | Machine status and the web terminal — moved to [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent)'s `viz/web` (`srf_system_agent::viz::register_web_plugins(registry, {"resources"})`, target `srf_system_agent::viz_web`); it adds the `system/*` RPCs and the `system/terminal/out` topic | |
 | `markers` | `지도 마커 · 구역` (Map markers · zones) | Place, draw, edit and save named 3D poses (markers) and zones (polygon prisms, boxes, spheres; `keepout`/`speed`/`info`), shown in 2D and 3D | `map_markers` / `markers/upsert`·`remove`·`save` |
 | `scheduler` | `스케줄` (Schedule) | Send action goals at set times, like crontab: task list, running instances, history; add, enable/disable, run now, cancel, delete | `scheduler/status` / `scheduler/call` |
 
 - The navigation and map panels (`slam`, `navigation`, `mapeditor`) and their RPCs (`nav/*`, `map/*`) are web plugins of [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins): a project gateway adds them with `srf_nav::viz::register_web_plugins(registry, {"slam", "navigation"})`. The core viewer's click-to-go and cancel (`app.js`) call `nav/*` and work once `navigation` is registered.
-- `srf_viz_web` enables `teleop, diagnostics, markers, resources`. **It does not enable `scheduler`** — the gateway main of a project that has a scheduler node enables it with `register_core_web_plugins(registry, {..., "scheduler"})`.
+- `srf_viz_web` enables `teleop, diagnostics, markers`. **It does not enable `scheduler`** — the gateway main of a project that has a scheduler node enables it with `register_core_web_plugins(registry, {..., "scheduler"})`.
 - If a plugin creates no panels, its tab disappears.
 
 Markers and zones placed for real (a project with a map_marker node):

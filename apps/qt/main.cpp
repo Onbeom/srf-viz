@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
   srf_viz::qt::VizCliDefaults defaults;
   defaults.fixed_frame = "odom";
   defaults.tab = "3d";
-  defaults.plugins = "teleop,resources";
+  defaults.plugins = "teleop";
 
   srf_viz::qt::VizOptions options;
   bool help = false;

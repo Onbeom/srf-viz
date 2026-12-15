@@ -73,11 +73,9 @@ if(SRF_BUILD_VIZ)
     # Built-in panels, split out of VizWindow as plugins.
     add_library(srf_viz_qt_plugins STATIC
       src/qt/plugins/teleop_plugin.cpp
-      src/qt/plugins/resources_plugin.cpp
       src/qt/plugins/registry.cpp
       include/srf_viz/qt/plugins/registry.hpp
-      include/srf_viz/qt/plugins/teleop_plugin.hpp
-      include/srf_viz/qt/plugins/resources_plugin.hpp)
+      include/srf_viz/qt/plugins/teleop_plugin.hpp)
     add_library(srf_viz::qt_plugins ALIAS srf_viz_qt_plugins)
     set_target_properties(srf_viz_qt_plugins PROPERTIES AUTOMOC ON)
     target_include_directories(srf_viz_qt_plugins PUBLIC ${SRF_VIZ_INCLUDE})
@@ -160,12 +158,11 @@ if(SRF_BUILD_VIZ_TUI)
   target_link_libraries(srf_viz_tui_core PUBLIC srf_engine::srf_engine ftxui::component ftxui::dom ftxui::screen)
   target_compile_options(srf_viz_tui_core PRIVATE -Wall -Wextra -Wpedantic)
 
-  # Built-in tabs (topics, teleop, log, resources)
+  # Built-in tabs (topics, teleop, log)
   add_library(srf_viz_tui_plugins STATIC
     src/tui/plugins/topics_plugin.cpp
     src/tui/plugins/teleop_plugin.cpp
     src/tui/plugins/log_plugin.cpp
-    src/tui/plugins/resources_plugin.cpp
     src/tui/plugins/registry.cpp)
   add_library(srf_viz::tui_plugins ALIAS srf_viz_tui_plugins)
   target_link_libraries(srf_viz_tui_plugins PUBLIC srf_viz::tui)

@@ -308,21 +308,6 @@ void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context) {
     }
   });
 
-  // 장비 명령 (resource_monitor): 한 번 실행 · 웹 터미널 (출력은 토픽 system/terminal/out). 그대로 넘긴다
-  for (const char* service : {"system/command", "system/terminal/open", "system/terminal/in", "system/terminal/resize", "system/terminal/close"}) {
-    rpc.add(service, [&context, service](const srf_engine::Json& params, const WebRpc::Notify&) {
-      try {
-        const auto response = context.services().call<srf_engine::msgs::String, srf_engine::msgs::String>(service, srf_engine::msgs::String{params.dump()});
-        return srf_engine::Json::parse(response.data).value_or(srf_engine::Json(response.data));
-      } catch (const std::exception& error) {
-        srf_engine::Json result = srf_engine::Json::object();
-        result["ok"] = false;
-        result["error"] = std::string(service) + " 없음: " + error.what();
-        return result;
-      }
-    });
-  }
-
   // 지도 마커·구역 (map_marker 노드). JSON 모양은 map_markers 토픽과 같다.
   rpc.add("markers/upsert", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
     const auto pose_of = [](const srf_engine::Json& j) {

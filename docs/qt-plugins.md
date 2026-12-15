@@ -5,7 +5,7 @@ Core Viz panels are not hardcoded into `VizWindow`. You pick and attach only the
 Implemented:
 
 - `teleop` — drive direction pad + speed + W/A/S/D forwarding while the dock has focus
-- `resources` — bars for the device's CPU (per core), RAM, swap, GPU and VRAM, temperatures, and this process's CPU and RSS (the `Resources` entry in `diagnostics` = the `resource_monitor` node). On by default. Parsing uses the core's `srf_engine::nodes::parse_resources()`, shared with the TUI
+- `resources` — machine status (CPU per core, RAM, swap, GPU, temperatures): moved to [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent)'s `viz/qt` (`srf_system_agent::viz::register_qt_plugins`, target `srf_system_agent::viz_qt`).
 
 Panels that need a library's types live with that library and are added through the same registry: `slam` (map list load/save/delete/unload, SLAM start/stop) and `navigation` (2D Pose Estimate, goals, preview/go/cancel) come from [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins) (`srf_nav::viz::register_qt_plugins`), `manipulator` (joint sliders, gripper, Torque/STOW/HOME/E-STOP/Reset) from [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin) (`srf_manipulation::viz::register_qt_plugin`). Project-specific panels (arm motion planning, learned controllers, etc.) are added by the project the same way.
 
@@ -13,7 +13,7 @@ Usage:
 
 ```cpp
 srf_viz::qt::VizPluginRegistry registry;
-srf_viz::qt::register_core_plugins(registry, {"teleop", "resources"});
+srf_viz::qt::register_core_plugins(registry, {"teleop"});
 registry.add("my_plugin", [] { return std::make_unique<MyPlugin>(); });
 
 srf_viz::qt::VizOptions options;

@@ -7,8 +7,9 @@
 
 namespace srf_viz::qt {
 
-// Registers only the core plugins named in ids (teleop, resources); an empty list registers nothing.
-// Navigation / map panels (slam, navigation) come from srf-nav's viz/qt, the arm panel (manipulator) from srf-manipulation's.
+// Registers only the core plugins named in ids (teleop); an empty list registers nothing.
+// Navigation / map panels (slam, navigation) come from srf-nav's viz/qt, the arm panel (manipulator) from srf-manipulation's,
+// machine resources (resources) from srf-system-agent's.
 void register_core_plugins(VizPluginRegistry& registry, const std::vector<std::string>& ids);
 
 }  // namespace srf_viz::qt

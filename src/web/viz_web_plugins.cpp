@@ -28,8 +28,6 @@ void register_core_web_plugins(VizWebPluginRegistry& registry,
       registry.add(id, "지도 마커 · 구역", "/plugins/markers.js");
     } else if (id == "scheduler") {
       registry.add(id, "스케줄", "/plugins/scheduler.js");
-    } else if (id == "resources") {
-      registry.add(id, "Resources", "/plugins/resources.js");
     }
   }
 }
