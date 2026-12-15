@@ -65,25 +65,9 @@ using VizPluginFactory = std::function<std::unique_ptr<IVizPlugin>()>;
 
 class VizPluginRegistry {
  public:
-  void add(const std::string& id, VizPluginFactory factory) { factories_[id] = std::move(factory); }
-
-  [[nodiscard]] std::unique_ptr<IVizPlugin> create(const std::string& id) const {
-    const auto found = factories_.find(id);
-    if (found == factories_.end()) {
-      return nullptr;
-    }
-    return found->second();
-  }
-
-  [[nodiscard]] std::vector<std::string> ids() const {
-    std::vector<std::string> result;
-    result.reserve(factories_.size());
-    for (const auto& [id, factory] : factories_) {
-      (void)factory;
-      result.push_back(id);
-    }
-    return result;
-  }
+  void add(const std::string& id, VizPluginFactory factory);
+  [[nodiscard]] std::unique_ptr<IVizPlugin> create(const std::string& id) const;
+  [[nodiscard]] std::vector<std::string> ids() const;
 
  private:
   std::map<std::string, VizPluginFactory> factories_;

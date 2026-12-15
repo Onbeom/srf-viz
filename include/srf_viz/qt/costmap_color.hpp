@@ -2,9 +2,6 @@
 
 #include <QColor>
 
-#include <algorithm>
-#include <cmath>
-
 namespace srf_viz::qt {
 
 // RViz Map display의 "costmap" color scheme.
@@ -13,23 +10,6 @@ namespace srf_viz::qt {
 //   99      : inscribed obstacle (cyan)
 //   100     : lethal obstacle (purple)
 //   -1      : unknown (blueish greenish gray)
-inline QColor costmap_color(int value) {
-  if (value < 0) {
-    return QColor(90, 120, 120, 80);
-  }
-  if (value == 0) {
-    return QColor(0, 0, 0, 0);
-  }
-  if (value >= 100) {
-    return QColor(255, 0, 255, 225);  // lethal: purple
-  }
-  if (value == 99) {
-    return QColor(0, 255, 255, 220);  // inscribed: cyan
-  }
-  const double t = static_cast<double>(value) / 99.0;
-  const int red = static_cast<int>(std::lround(255.0 * t));
-  const int blue = static_cast<int>(std::lround(255.0 * (1.0 - t)));
-  return QColor(red, 0, blue, 190);
-}
+QColor costmap_color(int value);
 
 }  // namespace srf_viz::qt

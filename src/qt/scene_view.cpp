@@ -31,7 +31,7 @@
 #include <set>
 #include <utility>
 
-#include "srf_engine/tf/math.hpp"
+#include "srf_engine/math.hpp"
 
 namespace srf_viz::qt {
 
@@ -79,7 +79,7 @@ QImage build_grid_image(const srf_engine::msgs::OccupancyGrid& grid, bool costma
 srf_engine::msgs::Transform origin_transform(const srf_engine::UrdfVisual& visual) {
   srf_engine::msgs::Transform transform;
   transform.translation = {visual.xyz[0], visual.xyz[1], visual.xyz[2]};
-  transform.rotation = srf_engine::tfmath::from_rpy(visual.rpy[0], visual.rpy[1], visual.rpy[2]);
+  transform.rotation = srf_engine::math::from_rpy(visual.rpy[0], visual.rpy[1], visual.rpy[2]);
   return transform;
 }
 
@@ -321,7 +321,7 @@ std::optional<srf_engine::msgs::PoseStamped> SceneView::robot_pose() const {
     const auto frame_transform = model_.transform_in_fixed(filtered->header.frame_id);
     if (frame_transform) {
       const srf_engine::msgs::Transform pose_transform = transform_of(filtered->pose.pose);
-      const srf_engine::msgs::Transform composed = srf_engine::tfmath::compose(frame_transform->transform, pose_transform);
+      const srf_engine::msgs::Transform composed = srf_engine::math::compose(frame_transform->transform, pose_transform);
       srf_engine::msgs::PoseStamped pose;
       pose.header.frame_id = model_.fixed_frame();
       pose.pose.position = {composed.translation.x, composed.translation.y, composed.translation.z};
@@ -344,7 +344,7 @@ srf_engine::msgs::Transform SceneView::link_transform(const std::string& frame) 
   if (const auto transform = model_.transform_in_fixed(frame)) {
     return transform->transform;
   }
-  return srf_engine::tfmath::kIdentity;
+  return srf_engine::math::kIdentity;
 }
 
 void SceneView::draw_line(QPainter& painter, const QVector3D& a, const QVector3D& b, const QColor& color,
@@ -384,7 +384,7 @@ void SceneView::draw_box(QPainter& painter, const srf_engine::msgs::Transform& t
   for (int sx : {-1, 1}) {
     for (int sy : {-1, 1}) {
       for (int sz : {-1, 1}) {
-        const srf_engine::msgs::Vector3 point = srf_engine::tfmath::apply(transform, srf_engine::msgs::Vector3{sx * hx, sy * hy, sz * hz});
+        const srf_engine::msgs::Vector3 point = srf_engine::math::apply(transform, srf_engine::msgs::Vector3{sx * hx, sy * hy, sz * hz});
         corners[static_cast<std::size_t>(index++)] =
             QVector3D(static_cast<float>(point.x), static_cast<float>(point.y), static_cast<float>(point.z));
       }
@@ -414,8 +414,8 @@ void SceneView::draw_cylinder(QPainter& painter, const srf_engine::msgs::Transfo
     const double angle = 2.0 * kPi * static_cast<double>(i) / kSegments;
     const double x = radius * std::cos(angle);
     const double y = radius * std::sin(angle);
-    const srf_engine::msgs::Vector3 low = srf_engine::tfmath::apply(transform, srf_engine::msgs::Vector3{x, y, -half});
-    const srf_engine::msgs::Vector3 high = srf_engine::tfmath::apply(transform, srf_engine::msgs::Vector3{x, y, half});
+    const srf_engine::msgs::Vector3 low = srf_engine::math::apply(transform, srf_engine::msgs::Vector3{x, y, -half});
+    const srf_engine::msgs::Vector3 high = srf_engine::math::apply(transform, srf_engine::msgs::Vector3{x, y, half});
     bottom[static_cast<std::size_t>(i)] = QVector3D(static_cast<float>(low.x), static_cast<float>(low.y), static_cast<float>(low.z));
     top[static_cast<std::size_t>(i)] = QVector3D(static_cast<float>(high.x), static_cast<float>(high.y), static_cast<float>(high.z));
   }
@@ -431,7 +431,7 @@ void SceneView::draw_cylinder(QPainter& painter, const srf_engine::msgs::Transfo
 
 void SceneView::draw_yaw_arrow(QPainter& painter, const QVector3D& origin, const srf_engine::msgs::Quaternion& orientation,
                                double length, const QColor& color) const {
-  const auto yaw = srf_engine::tfmath::yaw_of(orientation);
+  const auto yaw = srf_engine::math::yaw_of(orientation);
   const QVector3D tip = origin + QVector3D(static_cast<float>(std::cos(yaw) * length),
                                            static_cast<float>(std::sin(yaw) * length), 0.0F);
   draw_line(painter, origin, tip, color, 2.0);
@@ -489,9 +489,9 @@ void SceneView::draw_axes(QPainter& painter) const {
     const srf_engine::msgs::Transform& t = transform->transform;
     const QVector3D origin(static_cast<float>(t.translation.x), static_cast<float>(t.translation.y),
                            static_cast<float>(t.translation.z));
-    const srf_engine::msgs::Vector3 x = srf_engine::tfmath::rotate(t.rotation, {0.12, 0.0, 0.0});
-    const srf_engine::msgs::Vector3 y = srf_engine::tfmath::rotate(t.rotation, {0.0, 0.12, 0.0});
-    const srf_engine::msgs::Vector3 z = srf_engine::tfmath::rotate(t.rotation, {0.0, 0.0, 0.12});
+    const srf_engine::msgs::Vector3 x = srf_engine::math::rotate(t.rotation, {0.12, 0.0, 0.0});
+    const srf_engine::msgs::Vector3 y = srf_engine::math::rotate(t.rotation, {0.0, 0.12, 0.0});
+    const srf_engine::msgs::Vector3 z = srf_engine::math::rotate(t.rotation, {0.0, 0.0, 0.12});
     draw_line(painter, origin, origin + QVector3D(static_cast<float>(x.x), static_cast<float>(x.y), static_cast<float>(x.z)),
               QColor(255, 90, 90, 200), 1.2);
     draw_line(painter, origin, origin + QVector3D(static_cast<float>(y.x), static_cast<float>(y.y), static_cast<float>(y.z)),
@@ -515,9 +515,9 @@ void SceneView::draw_joint_axes(QPainter& painter) const {
     const srf_engine::msgs::Transform& t = transform->transform;
     const QVector3D origin(static_cast<float>(t.translation.x), static_cast<float>(t.translation.y),
                            static_cast<float>(t.translation.z));
-    const srf_engine::msgs::Vector3 x = srf_engine::tfmath::rotate(t.rotation, {0.04, 0.0, 0.0});
-    const srf_engine::msgs::Vector3 y = srf_engine::tfmath::rotate(t.rotation, {0.0, 0.04, 0.0});
-    const srf_engine::msgs::Vector3 z = srf_engine::tfmath::rotate(t.rotation, {0.0, 0.0, 0.04});
+    const srf_engine::msgs::Vector3 x = srf_engine::math::rotate(t.rotation, {0.04, 0.0, 0.0});
+    const srf_engine::msgs::Vector3 y = srf_engine::math::rotate(t.rotation, {0.0, 0.04, 0.0});
+    const srf_engine::msgs::Vector3 z = srf_engine::math::rotate(t.rotation, {0.0, 0.0, 0.04});
     draw_line(painter, origin, origin + QVector3D(x.x, x.y, x.z), QColor(255, 90, 90, 210), 1.4);
     draw_line(painter, origin, origin + QVector3D(y.x, y.y, y.z), QColor(90, 235, 120, 210), 1.4);
     draw_line(painter, origin, origin + QVector3D(z.x, z.y, z.z), QColor(110, 150, 255, 210), 1.4);
@@ -530,7 +530,7 @@ void SceneView::draw_grid_image(QPainter& painter, const srf_engine::msgs::Occup
   if (image.isNull() || width <= 0 || height <= 0) {
     return;
   }
-  srf_engine::msgs::Transform frame_transform = srf_engine::tfmath::kIdentity;
+  srf_engine::msgs::Transform frame_transform = srf_engine::math::kIdentity;
   if (grid.header.frame_id != model_.fixed_frame()) {
     const auto transform = model_.transform_in_fixed(grid.header.frame_id);
     if (!transform) {
@@ -545,8 +545,8 @@ void SceneView::draw_grid_image(QPainter& painter, const srf_engine::msgs::Occup
   const double height_m = height * resolution;
   const srf_engine::msgs::Quaternion origin_rotation = grid.info.origin.orientation;
   const auto to_fixed = [&](double x, double y) {
-    const srf_engine::msgs::Vector3 in_map = srf_engine::tfmath::apply(srf_engine::msgs::Transform{{ox, oy, 0.0}, origin_rotation}, srf_engine::msgs::Vector3{x, y, 0.0});
-    const srf_engine::msgs::Vector3 in_fixed = srf_engine::tfmath::apply(frame_transform, in_map);
+    const srf_engine::msgs::Vector3 in_map = srf_engine::math::apply(srf_engine::msgs::Transform{{ox, oy, 0.0}, origin_rotation}, srf_engine::msgs::Vector3{x, y, 0.0});
+    const srf_engine::msgs::Vector3 in_fixed = srf_engine::math::apply(frame_transform, in_map);
     return QVector3D(static_cast<float>(in_fixed.x), static_cast<float>(in_fixed.y), 0.002F);
   };
   // 이미지 row 0이 y=height_m이 되도록 뒤집어 그린다.
@@ -579,7 +579,7 @@ void SceneView::draw_map(QPainter& painter) const {
       grid->info.width == 0 || grid->info.height == 0) {
     return;
   }
-  srf_engine::msgs::Transform frame_transform = srf_engine::tfmath::kIdentity;
+  srf_engine::msgs::Transform frame_transform = srf_engine::math::kIdentity;
   if (grid->header.frame_id != model_.fixed_frame()) {
     const auto transform = model_.transform_in_fixed(grid->header.frame_id);
     if (!transform) {
@@ -592,8 +592,8 @@ void SceneView::draw_map(QPainter& painter) const {
   const double oy = grid->info.origin.position.y;
   const srf_engine::msgs::Quaternion origin_rotation = grid->info.origin.orientation;
   const auto to_fixed = [&](double x, double y) {
-    const srf_engine::msgs::Vector3 in_map = srf_engine::tfmath::apply(srf_engine::msgs::Transform{{ox, oy, 0.0}, origin_rotation}, srf_engine::msgs::Vector3{x, y, 0.0});
-    const srf_engine::msgs::Vector3 in_fixed = srf_engine::tfmath::apply(frame_transform, in_map);
+    const srf_engine::msgs::Vector3 in_map = srf_engine::math::apply(srf_engine::msgs::Transform{{ox, oy, 0.0}, origin_rotation}, srf_engine::msgs::Vector3{x, y, 0.0});
+    const srf_engine::msgs::Vector3 in_fixed = srf_engine::math::apply(frame_transform, in_map);
     return project(QVector3D(static_cast<float>(in_fixed.x), static_cast<float>(in_fixed.y), 0.01F));
   };
   const double width_m = grid->info.width * resolution;
@@ -801,7 +801,7 @@ void SceneView::draw_robot(QPainter& painter) {
           if (triangles == nullptr || triangles->empty()) {
             continue;
           }
-          const srf_engine::msgs::Transform transform = srf_engine::tfmath::compose(link_tf->transform, origin_transform(geometry));
+          const srf_engine::msgs::Transform transform = srf_engine::math::compose(link_tf->transform, origin_transform(geometry));
           QColor base = link_color(link.name);
           if (!geometry.material.empty()) {
             const auto material = robot_->materials.find(geometry.material);
@@ -819,7 +819,7 @@ void SceneView::draw_robot(QPainter& painter) {
             bool visible = true;
             for (int i = 0; i < 3; ++i) {
               const srf_engine::msgs::Vector3 point =
-                  srf_engine::tfmath::apply(transform, srf_engine::msgs::Vector3{triangle[static_cast<std::size_t>(i)].x(),
+                  srf_engine::math::apply(transform, srf_engine::msgs::Vector3{triangle[static_cast<std::size_t>(i)].x(),
                                                          triangle[static_cast<std::size_t>(i)].y(),
                                                          triangle[static_cast<std::size_t>(i)].z()});
               world[static_cast<std::size_t>(i)] =
@@ -848,7 +848,7 @@ void SceneView::draw_robot(QPainter& painter) {
           drew_link = true;
           continue;
         }
-        const srf_engine::msgs::Transform transform = srf_engine::tfmath::compose(link_tf->transform, origin_transform(geometry));
+        const srf_engine::msgs::Transform transform = srf_engine::math::compose(link_tf->transform, origin_transform(geometry));
         const QColor base = link_color(link.name);
         const QColor fill = with_alpha(base, 150);
         const QColor outline = with_alpha(base.lighter(140), 230);
@@ -869,7 +869,7 @@ void SceneView::draw_robot(QPainter& painter) {
           if (geometry.geometry.type == srf_engine::UrdfGeometryType::None || geometry.geometry.type == srf_engine::UrdfGeometryType::Mesh) {
             continue;
           }
-          const srf_engine::msgs::Transform transform = srf_engine::tfmath::compose(link_tf->transform, origin_transform(geometry));
+          const srf_engine::msgs::Transform transform = srf_engine::math::compose(link_tf->transform, origin_transform(geometry));
           const QColor base = link_color(link.name);
           const QColor fill = with_alpha(base, 150);
           const QColor outline = with_alpha(base.lighter(140), 230);
@@ -890,7 +890,7 @@ void SceneView::draw_robot(QPainter& painter) {
           if (geometry.geometry.type == srf_engine::UrdfGeometryType::None || geometry.geometry.type == srf_engine::UrdfGeometryType::Mesh) {
             continue;
           }
-          const srf_engine::msgs::Transform transform = srf_engine::tfmath::compose(link_tf->transform, origin_transform(geometry));
+          const srf_engine::msgs::Transform transform = srf_engine::math::compose(link_tf->transform, origin_transform(geometry));
           const QColor fill(255, 176, 80, 34);
           const QColor outline(255, 190, 100, 180);
           if (geometry.geometry.type == srf_engine::UrdfGeometryType::Box) {
@@ -953,7 +953,7 @@ void SceneView::draw_scan(QPainter& painter) const {
     const double angle = scan->angle_min + static_cast<double>(i) * increment;
     const srf_engine::msgs::Vector3 local{static_cast<double>(range) * std::cos(angle),
                               static_cast<double>(range) * std::sin(angle), 0.0};
-    const srf_engine::msgs::Vector3 world = srf_engine::tfmath::apply(transform->transform, local);
+    const srf_engine::msgs::Vector3 world = srf_engine::math::apply(transform->transform, local);
     const Projected projected = project(QVector3D(static_cast<float>(world.x), static_cast<float>(world.y), 0.04F));
     if (projected.visible) {
       points << projected.point;
@@ -996,7 +996,7 @@ void SceneView::draw_odometry_arrows(QPainter& painter) const {
       continue;
     }
     const srf_engine::msgs::Transform pose_transform = transform_of(source.message->pose.pose);
-    const srf_engine::msgs::Transform composed = srf_engine::tfmath::compose(frame_transform->transform, pose_transform);
+    const srf_engine::msgs::Transform composed = srf_engine::math::compose(frame_transform->transform, pose_transform);
     const QVector3D origin(static_cast<float>(composed.translation.x), static_cast<float>(composed.translation.y), 0.03F);
     draw_yaw_arrow(painter, origin, composed.rotation, 0.35, source.color);
     draw_label(painter, origin + QVector3D(0.0F, 0.0F, 0.06F), source.name, source.color);
@@ -1019,14 +1019,14 @@ void SceneView::draw_path(QPainter& painter, const std::shared_ptr<const srf_eng
   headings.reserve(path->poses.size());
   for (const auto& pose : path->poses) {
     const srf_engine::msgs::Transform local = transform_of(pose.pose);
-    const srf_engine::msgs::Transform composed = srf_engine::tfmath::compose(frame_transform->transform, local);
+    const srf_engine::msgs::Transform composed = srf_engine::math::compose(frame_transform->transform, local);
     const QVector3D point(static_cast<float>(composed.translation.x), static_cast<float>(composed.translation.y), 0.03F);
     const Projected projected = project(point);
     if (projected.visible) {
       polyline << projected.point;
     }
     points.push_back(point);
-    headings.push_back(srf_engine::tfmath::yaw_of(composed.rotation));
+    headings.push_back(srf_engine::math::yaw_of(composed.rotation));
   }
   painter.setPen(QPen(color, 1.5));
   painter.setBrush(Qt::NoBrush);
@@ -1073,7 +1073,7 @@ void SceneView::draw_trail(QPainter& painter) {
     return;
   }
   const srf_engine::msgs::Transform local = transform_of(filtered->pose.pose);
-  const srf_engine::msgs::Transform composed = srf_engine::tfmath::compose(frame_transform->transform, local);
+  const srf_engine::msgs::Transform composed = srf_engine::math::compose(frame_transform->transform, local);
   const QVector3D point(static_cast<float>(composed.translation.x), static_cast<float>(composed.translation.y), 0.01F);
   if (trail_.empty() || (point - trail_.back()).length() > 0.02F) {
     trail_.push_back(point);
@@ -1168,7 +1168,7 @@ void SceneView::draw_hud(QPainter& painter) const {
   }
   QString pose_text = "robot: TF 없음";
   if (pose) {
-    const auto yaw = srf_engine::tfmath::to_rpy(pose->pose.orientation).yaw;
+    const auto yaw = srf_engine::math::to_rpy(pose->pose.orientation).yaw;
     pose_text = QString("pose: x=%1 y=%2 yaw=%3°")
                     .arg(pose->pose.position.x, 0, 'f', 2)
                     .arg(pose->pose.position.y, 0, 'f', 2)
@@ -1269,12 +1269,12 @@ void SceneView::draw_waypoints(QPainter& painter) const {
       return;
     }
   }
-  const double offset = transform ? srf_engine::tfmath::yaw_of(transform->transform.rotation) : 0.0;
+  const double offset = transform ? srf_engine::math::yaw_of(transform->transform.rotation) : 0.0;
   for (std::size_t index = 0; index < waypoints_.size(); ++index) {
     const auto& [wx, wy, wyaw] = waypoints_[index];
     srf_engine::msgs::Vector3 point{wx, wy, 0.04};
     if (transform) {
-      point = srf_engine::tfmath::apply(transform->transform, point);
+      point = srf_engine::math::apply(transform->transform, point);
     }
     const double yaw = wyaw + offset;
     const QVector3D origin(static_cast<float>(point.x), static_cast<float>(point.y), 0.04F);
@@ -1316,7 +1316,7 @@ void SceneView::draw_arm_preview(QPainter& painter) const {
     return;
   }
   const auto to_fixed = [&](const srf_engine::msgs::Vector3& point) {
-    const srf_engine::msgs::Vector3 moved = srf_engine::tfmath::apply(base->transform, point);
+    const srf_engine::msgs::Vector3 moved = srf_engine::math::apply(base->transform, point);
     return QVector3D(static_cast<float>(moved.x), static_cast<float>(moved.y), static_cast<float>(moved.z));
   };
 
@@ -1342,7 +1342,7 @@ void SceneView::draw_arm_preview(QPainter& painter) const {
   if (!arm_preview_.links.empty()) {
     const srf_engine::msgs::Transform& tip = arm_preview_.links.back();
     const auto axis = [&](const srf_engine::msgs::Vector3& local) {
-      return to_fixed(srf_engine::tfmath::apply(tip, local));
+      return to_fixed(srf_engine::math::apply(tip, local));
     };
     draw_line(painter, tcp, axis({0.05, 0.0, 0.0}), QColor(255, 95, 95, 240), 2.2);
     draw_line(painter, tcp, axis({0.0, 0.05, 0.0}), QColor(95, 235, 130, 240), 2.2);
@@ -1368,7 +1368,7 @@ void SceneView::draw_arm_preview(QPainter& painter) const {
     const srf_engine::msgs::Transform& target = *arm_preview_.target;
     const QVector3D origin = to_fixed(target.translation);
     const auto axis = [&](const srf_engine::msgs::Vector3& local) {
-      return to_fixed(srf_engine::tfmath::apply(target, local));
+      return to_fixed(srf_engine::math::apply(target, local));
     };
     draw_line(painter, origin, axis({0.055, 0.0, 0.0}), QColor(255, 100, 100, 250), 2.6);
     draw_line(painter, origin, axis({0.0, 0.055, 0.0}), QColor(100, 245, 140, 250), 2.6);
@@ -1385,7 +1385,7 @@ void SceneView::draw_arm_preview(QPainter& painter) const {
     for (int segment = 0; segment <= 28; ++segment) {
       const double angle = 2.0 * kPi * static_cast<double>(segment) / 28.0;
       const srf_engine::msgs::Vector3 local{0.042 * std::cos(angle), 0.042 * std::sin(angle), 0.0};
-      const QVector3D point = to_fixed(srf_engine::tfmath::apply(target, local));
+      const QVector3D point = to_fixed(srf_engine::math::apply(target, local));
       if (ring_previous) {
         draw_line(painter, *ring_previous, point, ring_color, 1.6);
       }
@@ -1436,7 +1436,7 @@ void SceneView::mousePressEvent(QMouseEvent* event) {
   if (event->button() == Qt::LeftButton && moveit_interactive_ && arm_preview_.target) {
     const auto base = model_.transform_in_fixed("base_link");
     if (base) {
-      const srf_engine::msgs::Vector3 fixed = srf_engine::tfmath::apply(base->transform, arm_preview_.target->translation);
+      const srf_engine::msgs::Vector3 fixed = srf_engine::math::apply(base->transform, arm_preview_.target->translation);
       const Projected projected = project(QVector3D(static_cast<float>(fixed.x), static_cast<float>(fixed.y),
                                                     static_cast<float>(fixed.z)));
       if (projected.visible) {
@@ -1472,14 +1472,14 @@ void SceneView::mouseMoveEvent(QMouseEvent* event) {
     if (!base) {
       return;
     }
-    srf_engine::msgs::Vector3 fixed = srf_engine::tfmath::apply(base->transform, arm_preview_.target->translation);
+    srf_engine::msgs::Vector3 fixed = srf_engine::math::apply(base->transform, arm_preview_.target->translation);
     if ((event->modifiers() & Qt::ControlModifier) != 0) {
       // Ctrl+상하 드래그: 그리퍼 접근 pitch
-      const srf_engine::msgs::Vector3 tool = srf_engine::tfmath::rotate(arm_preview_.target->rotation, {1.0, 0.0, 0.0});
+      const srf_engine::msgs::Vector3 tool = srf_engine::math::rotate(arm_preview_.target->rotation, {1.0, 0.0, 0.0});
       const double current_pitch = -std::asin(std::clamp(tool.z, -1.0, 1.0));
       const double pitch = std::clamp(current_pitch + static_cast<double>(delta.y()) * 0.004, -1.55, 1.55);
-      const double yaw = srf_engine::tfmath::yaw_of(arm_preview_.target->rotation);
-      arm_preview_.target->rotation = srf_engine::tfmath::from_rpy(0.0, pitch, yaw);
+      const double yaw = srf_engine::math::yaw_of(arm_preview_.target->rotation);
+      arm_preview_.target->rotation = srf_engine::math::from_rpy(0.0, pitch, yaw);
       update();
       emit moveit_pitch_dragged(pitch * 180.0 / kPi);
       return;
@@ -1494,7 +1494,7 @@ void SceneView::mouseMoveEvent(QMouseEvent* event) {
       fixed.x = point->x();
       fixed.y = point->y();
     }
-    srf_engine::msgs::Vector3 target = srf_engine::tfmath::apply(srf_engine::tfmath::inverse(base->transform), fixed);
+    srf_engine::msgs::Vector3 target = srf_engine::math::apply(srf_engine::math::inverse(base->transform), fixed);
     target.z = std::clamp(target.z, -0.15, 0.85);
     arm_preview_.target->translation = target;
     update();

@@ -1,0 +1,205 @@
+[English](README.md) · 한국어
+
+# srf-viz — SRF 뷰어
+
+[SRF](https://github.com/dooboostore-robotics/srf#readme) 로봇용 뷰어 세 가지: **Qt** 데스크톱 뷰어(3D 와 2D 지도), SSH 로도 쓸 수 있는 **터미널** 뷰어, `:8080` 으로 어떤 브라우저에든 띄워 주는 **웹** 뷰어. 셋 다 srf 의 [PeerNetwork](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/peer-network.md) 로 로봇(또는 시뮬레이터)에 붙어서, 로봇이 publish 하는 것만 그린다 — TF, URDF, 지도, costmap, scan, 경로, 로그. 모든 패널과 탭은 plugin 이다.
+
+![시뮬레이터(왼쪽, ground truth)와 Qt 뷰어(오른쪽, 로봇이 publish 한 topic)](docs/images/vnc.png)
+
+## 시작하기
+
+블록을 순서대로 복사해 실행한다. 모두 macOS 와 깨끗한 Ubuntu 24.04, 26.04 머신에서 적힌 그대로 돌려 봤다.
+
+### 1. 준비물
+
+CMake 3.25 이상, C++20 컴파일러, git, zlib(srf-engine 용). 웹 뷰어와 터미널 뷰어는 그 밖에 필요한 게 없다. Qt 뷰어는 Qt 6.4 이상이 필요하고, 없으면 건너뛴다.
+
+**macOS** — Xcode Command Line Tools(컴파일러, git, zlib)와 [Homebrew](https://brew.sh):
+
+```bash
+xcode-select --install
+brew install cmake
+brew install qt        # optional: the Qt viewer
+```
+
+**Ubuntu 24.04 / 26.04**:
+
+```bash
+sudo apt update && sudo apt install -y build-essential cmake git zlib1g-dev
+sudo apt install -y qt6-base-dev        # optional: the Qt viewer
+```
+
+테스트한 환경: macOS 에서 Apple Clang 21(Xcode 27) + CMake 3.28, GCC 13 + CMake 3.28(Ubuntu 24.04), GCC 15 + CMake 4.2(Ubuntu 26.04). Qt 는 6.9(Homebrew), 6.4(Ubuntu 24.04), 6.10(Ubuntu 26.04).
+
+### 2. 소스 받기
+
+```bash
+git clone https://github.com/dooboostore-robotics/srf-viz.git && cd srf-viz
+```
+
+### 3. Configure
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+```
+
+srf-viz 는 [srf-engine](https://github.com/dooboostore-robotics/srf-engine) 이 필요하다. 이 repo 옆에 checkout 이 있으면(`../srf-engine`, 또는 `-DSRF_ENGINE_DIR=/path`) 그걸 쓰고, 없으면 첫 configure 때 GitHub 에서 받아 온다(`-DSRF_ENGINE_GIT_TAG=main`). 터미널 뷰어용 [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 6 도 설치돼 있지 않으면 내려받으므로, 첫 configure 에는 네트워크가 필요하다. Qt 가 없으면 `srf-viz: Qt6 not found — skipping the Qt viewer` 를 출력하고 나머지를 빌드한다. 빌드를 빠르게 하려면 `-G Ninja` 를 붙인다(`brew install ninja` / `sudo apt install ninja-build`).
+
+| 옵션 | 기본값 | 빌드 대상 |
+|---|---|---|
+| `SRF_BUILD_VIZ` | ON | Qt 뷰어 → `build/qt/srf_viz_app` (Qt6 를 못 찾으면 메시지를 내고 건너뜀) |
+| `SRF_BUILD_VIZ_WEB` | ON | 웹 뷰어 → `build/web/srf_viz_web` |
+| `SRF_BUILD_VIZ_TUI` | ON | 터미널 뷰어 → `build/tui/srf_viz_tui` |
+
+### 4. 빌드
+
+```bash
+cmake --build build -j 4
+```
+
+### 5. 테스트
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+`100% tests passed, 0 tests failed out of 2` 가 나와야 한다(`srf_viz_web_tests`: HTTP, WebSocket, JSON RPC, `srf_viz_tui_tests`: 터미널 탭).
+
+### 6. 실행해 보기
+
+```bash
+./build/web/srf_viz_web --port 8080
+```
+
+`[viz-web] http://localhost:8080/  (robot 127.0.0.1:9000)` 이 출력된다. 브라우저에서 <http://localhost:8080/> 을 열면 패널과 빈 grid 가 있는 뷰어 페이지가 뜬다 — `127.0.0.1:9000` (기본값, 아직 거기서 돌고 있는 건 없다)의 로봇을 기다리는 상태다. Ctrl-C 로 멈춘다. 로봇을 보려면 peer 연결을 받는 로봇을 띄우고 `--robot HOST:PORT` 로 뷰어가 그쪽을 보게 한다 — 예를 들어 [srf-simulator](https://github.com/dooboostore-robotics/srf-simulator#getting-started) 데모:
+
+```
+./build/srf_simulator --server 9000                             # in srf-simulator
+./build/web/srf_viz_web --robot 127.0.0.1:9000 --port 8080      # here
+```
+
+터미널 뷰어도 같은 방식으로 붙고(`./build/tui/srf_viz_tui --robot 127.0.0.1:9000`, `q` 로 종료), Qt 뷰어도 빌드했다면 마찬가지다(`./build/qt/srf_viz_app --server 127.0.0.1:9000`).
+
+### 7. 내 프로젝트에서 쓰기
+
+프로젝트는 자기 뷰어 앱 — `main` 과 자기 패널 — 을 srf-viz 빌드 안에서 만든다([프로젝트 플러그인](#프로젝트-플러그인) 참고). CMake 의 FetchContent 로 웹 뷰어 라이브러리를 내 gateway 에 링크하는 예:
+
+```cmake
+cmake_minimum_required(VERSION 3.25)
+project(my_viewer LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+
+include(FetchContent)
+set(SRF_BUILD_VIZ_TUI OFF)   # only what you use: web here
+FetchContent_Declare(srf_viz GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-viz.git GIT_TAG main GIT_SHALLOW TRUE)
+FetchContent_MakeAvailable(srf_viz)
+
+add_executable(my_viewer main.cpp)              # e.g. a copy of apps/web/main.cpp
+target_link_libraries(my_viewer PRIVATE srf_viz::web)
+```
+
+또는 `libs/` 아래 git submodule 로([srf-examples](https://github.com/dooboostore-robotics/srf-examples) 가 쓰는 방식), engine 을 먼저:
+
+```bash
+git submodule add https://github.com/dooboostore-robotics/srf-engine.git libs/srf-engine
+git submodule add https://github.com/dooboostore-robotics/srf-viz.git libs/srf-viz
+```
+
+```cmake
+add_subdirectory(libs/srf-engine)
+add_subdirectory(libs/srf-viz)
+target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz::qt_plugins (Qt) · srf_viz::tui + srf_viz::tui_plugins (terminal)
+```
+
+`GIT_TAG main` 은 최신 commit 을 따라간다. 빌드를 재현 가능하게 하려면 commit hash 로 고정한다.
+
+### 8. 문제 해결
+
+- **`srf-viz: Qt6 not found — skipping the Qt viewer`** — Qt 를 설치하고(`brew install qt` / `sudo apt install qt6-base-dev`) 다시 configure 한다. Homebrew 가 아닌 CMake 를 쓰면 Qt 위치를 알려 준다: `-DCMAKE_PREFIX_PATH="$(brew --prefix qt)"`.
+- **첫 configure 가 `srf_engine` 이나 `ftxui` 에서 멈추거나 실패한다** — GitHub 에서 clone 하는 중이다. 네트워크/proxy 를 확인하거나, srf-engine checkout 을 이 repo 옆에 둔다(`git clone https://github.com/dooboostore-robotics/srf-engine.git ../srf-engine`).
+- **`web: bind 실패` 로 종료된다** — 8080 포트를 이미 누가 쓰고 있다. `--port 8081` 을 쓴다.
+- **`--robot` 을 줬는데 페이지가 뜨고 계속 비어 있다** — 로봇이 그 주소에서 listen 하고 있지 않거나(서버 포트가 필요하다, 예: 시뮬레이터의 `--server 9000`), token 을 쓰고 있다(`--token`).
+- **`CMake 3.25 or higher is required`** — [Kitware 의 APT 저장소](https://apt.kitware.com/)나 `pip install cmake` 로 더 새 CMake 를 설치한다.
+- **빌드 중에 머신이 극도로 느려지거나 컴파일러가 kill 된다** — 기본 Makefile generator 에서 숫자 없는 `-j` 는 모든 컴파일 작업을 한꺼번에 시작한다. 그래서 여기 빌드 명령은 `-j 4` 로 적었다. 코어와 RAM 이 더 있으면 숫자를 올리거나(작업당 약 1 GB), 알아서 적당한 수를 고르는 `-G Ninja` 로 configure 한다.
+
+## Qt 뷰어
+
+데스크톱 뷰어(Qt6 Widgets): TF, URDF mesh, map/costmap, scan, 경로, 로그, plugin 패널(`teleop`, [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent) 의 `resources`, [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins) 의 `slam` 과 `navigation`, [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin) 의 `manipulator`), remote 모드.
+
+```bash
+./build/qt/srf_viz_app --server 127.0.0.1:9000     # attach to a robot; --plugins a,b,… · --tab 3d|map|moveit
+```
+
+| 입력 | 동작 |
+|---|---|
+| `W/A/S/D` 또는 방향키 | 주행(`cmd_vel` publish) |
+| `Q` / `Z` | 주행 속도 ×1.25 / ÷1.25 |
+| `F` / `L` | 로봇 따라가기 / lidar 표시 |
+| 드래그 · 휠 | 회전 · 이동 · 확대/축소 |
+
+패널: [docs/qt-plugins.md](docs/qt-plugins.md).
+
+## 웹 뷰어
+
+```bash
+./build/simulator/srf_simulator --server 9000 &   # srf-simulator (or any robot) accepting peer connections on 9000
+./build/web/srf_viz_web --robot 127.0.0.1:9000 --port 8080
+# browser: http://localhost:8080/
+```
+
+![웹 뷰어: map/scan/plugin 패널](docs/images/web.png)
+
+작은 C++ gateway(Qt 없음)가 페이지를 서비스하고, topic·명령·JSON RPC 를 WebSocket 으로 중계한다. 모든 패널은 JS plugin(`www/plugins/*.js`)이고 C++ 쪽 짝인 `srf_viz::web::VizWebPlugin` 이 있다. 이 클래스의 `configure()` 가 패널에 필요한 topic, RPC, static 폴더를 추가한다 — Qt plugin, 터미널 plugin 과 같은 구조다. 자세한 내용: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
+
+## 터미널 뷰어 (SSH 로도 동작)
+
+```bash
+./build/tui/srf_viz_tui --robot 127.0.0.1:9000      # 1–9 tabs · arrows/mouse · q to quit
+```
+
+모든 탭은 plugin 이다: `topics`(topic 목록 → 선택한 topic 의 rate, 크기, 내용), `teleop`(w/a/s/d 로 주행), `log`(rosout, d/i/w/e 로 필터). [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 로 그린다. FTXUI 6 이상이 설치돼 있지 않으면 빌드할 때 받아 온다. plugin 을 만들려면 [docs/tui.md](docs/tui.md) 를 본다.
+
+## 프로젝트 플러그인
+
+프로젝트는 자기 뷰어 앱 — `main` 과 자기 plugin — 을 자기 폴더에 두고 srf-viz 가 그 폴더를 가리키게 한다. 그 폴더의 `CMakeLists.txt` 가 빌드에 추가되고 core target 을 링크한다.
+
+| 뷰어 | CMake 변수 | 링크 |
+|---|---|---|
+| Qt | `SRF_VIZ_PROJECT_DIR` | `srf_viz::qt`, `srf_viz::qt_plugins` |
+| 웹 | `SRF_VIZ_WEB_PROJECT_DIR` | `srf_viz::web` |
+| 터미널 | `SRF_VIZ_TUI_PROJECT_DIR` | `srf_viz::tui`, `srf_viz::tui_plugins` |
+
+```bash
+cmake -S srf-viz -B build -DSRF_VIZ_WEB_PROJECT_DIR=/path/to/my-ws/viz/web
+```
+
+예제: [docs/web.md › 프로젝트 gateway 만들기](docs/web.md#building-a-project-gateway) · [docs/tui.md › 프로젝트 앱에 추가하기](docs/tui.md#adding-to-a-project-app).
+
+## 로봇 mesh
+
+Qt 뷰어는 `package://<package>/<path>` 로 주어진 URDF mesh 를 그린다. `SRF_MESH_PATH` 환경 변수에 있는 폴더들(ROS 의 package path 처럼 `:` 로 구분)에서 `<root>/<path>` 또는 `<root>/<package>/<path>` 로 찾는다. 찾지 못한 mesh 는 URDF collision 모양으로 그린다. 앱은 이 변수를 자기 robot description 폴더로 설정한다(예: `default-ws/paths.sh`).
+
+## 구성
+
+```
+include/srf_viz/qt/     Qt viewer public headers (srf_viz::qt, srf_viz::qt_plugins)
+include/srf_viz/web/    web viewer gateway headers (srf_viz::web)
+include/srf_viz/tui/    terminal viewer headers (srf_viz::tui, srf_viz::tui_plugins)
+src/qt/  src/web/  src/tui/      implementation; built-in panels/tabs in src/qt/plugins/, src/tui/plugins/
+apps/qt/  apps/web/  apps/tui/   the stand-alone viewer executables (main.cpp)
+www/                    web viewer page: index.html, app.js (host API), style.css, plugins/*.js, vendor/
+tests/                  unit tests
+docs/                   qt-plugins.md · web.md · tui.md · images/
+```
+
+## 문서
+
+| 문서 | 내용 |
+|---|---|
+| [웹 뷰어](docs/web.md) | 사용법 · 화면 · core plugin · WebSocket frame · JSON RPC · JS plugin 과 host API · 프로젝트 gateway |
+| [Qt 뷰어 plugin](docs/qt-plugins.md) | core 패널 · plugin registry · 패널 만들기 |
+| [터미널 뷰어 (TUI)](docs/tui.md) | core 탭 · plugin 만들기 · 프로젝트 앱 |
+
+## 라이선스
+
+[MIT](LICENSE)

@@ -58,16 +58,8 @@ using TuiPluginFactory = std::function<std::unique_ptr<ITuiPlugin>()>;
 
 class TuiPluginRegistry {
  public:
-  void add(const std::string& id, TuiPluginFactory factory) {
-    if (factories_.emplace(id, std::move(factory)).second) {
-      order_.push_back(id);
-    }
-  }
-
-  [[nodiscard]] std::unique_ptr<ITuiPlugin> create(const std::string& id) const {
-    const auto found = factories_.find(id);
-    return found == factories_.end() ? nullptr : found->second();
-  }
+  void add(const std::string& id, TuiPluginFactory factory);
+  [[nodiscard]] std::unique_ptr<ITuiPlugin> create(const std::string& id) const;
 
   // 추가한 순서 (= 탭 순서).
   [[nodiscard]] const std::vector<std::string>& ids() const { return order_; }

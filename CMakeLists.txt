@@ -26,6 +26,18 @@ if(NOT TARGET srf_engine::srf_engine)
   set(SRF_BUILD_TESTS ${_srf_viz_tests})
 endif()
 
+# srf_tf::srf_tf (TF buffer, listener, broadcasters): from the parent project, or a srf-tf checkout next to this repo.
+if(NOT TARGET srf_tf::srf_tf)
+  set(SRF_TF_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../srf-tf" CACHE PATH "srf-tf checkout (fetched from GitHub when missing)")
+  if(EXISTS "${SRF_TF_DIR}/CMakeLists.txt")
+    add_subdirectory(${SRF_TF_DIR} srf_tf_build)
+  else()
+    include(FetchContent)
+    FetchContent_Declare(srf_tf GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-tf.git GIT_TAG main GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(srf_tf)
+  endif()
+endif()
+
 option(SRF_BUILD_VIZ "Build the Qt viewer (needs Qt6)" ON)
 option(SRF_BUILD_VIZ_WEB "Build the web viewer gateway" ON)
 option(SRF_BUILD_VIZ_TUI "Build the terminal viewer (FTXUI)" ON)
@@ -56,6 +68,9 @@ if(SRF_BUILD_VIZ)
       src/qt/viz_cli.cpp
       src/qt/map_view.cpp
       src/qt/scene_view.cpp
+      src/qt/key_bindings.cpp
+      src/qt/costmap_color.cpp
+      src/qt/viz_plugin.cpp
       include/srf_viz/qt/viz_model.hpp
       include/srf_viz/qt/viz_window.hpp
       include/srf_viz/qt/viz.hpp
@@ -63,11 +78,12 @@ if(SRF_BUILD_VIZ)
       include/srf_viz/qt/map_view.hpp
       include/srf_viz/qt/scene_view.hpp
       include/srf_viz/qt/key_bindings.hpp
-      include/srf_viz/qt/costmap_color.hpp)
+      include/srf_viz/qt/costmap_color.hpp
+      include/srf_viz/qt/viz_plugin.hpp)
     add_library(srf_viz::qt ALIAS srf_viz_qt)
     set_target_properties(srf_viz_qt PROPERTIES AUTOMOC ON AUTOUIC ON AUTORCC ON)
     target_include_directories(srf_viz_qt PUBLIC ${SRF_VIZ_INCLUDE})
-    target_link_libraries(srf_viz_qt PUBLIC srf_engine::srf_engine Qt6::Core Qt6::Gui Qt6::Widgets)
+    target_link_libraries(srf_viz_qt PUBLIC srf_engine::srf_engine srf_tf::srf_tf Qt6::Core Qt6::Gui Qt6::Widgets)
     target_compile_options(srf_viz_qt PRIVATE -Wall -Wextra -Wpedantic)
 
     # Built-in panels, split out of VizWindow as plugins.
@@ -152,7 +168,7 @@ if(SRF_BUILD_VIZ_TUI)
     message(STATUS "srf-viz: FTXUI v6.1.9 (fetched)")
   endif()
 
-  add_library(srf_viz_tui_core STATIC src/tui/viz_tui.cpp)
+  add_library(srf_viz_tui_core STATIC src/tui/viz_tui.cpp src/tui/tui_plugin.cpp)
   add_library(srf_viz::tui ALIAS srf_viz_tui_core)
   target_include_directories(srf_viz_tui_core PUBLIC ${SRF_VIZ_INCLUDE})
   target_link_libraries(srf_viz_tui_core PUBLIC srf_engine::srf_engine ftxui::component ftxui::dom ftxui::screen)

@@ -14,8 +14,8 @@
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
-#include "srf_engine/tf/tf.hpp"
-#include "srf_engine/tf/tf_topics.hpp"
+#include "srf_tf/buffer.hpp"
+#include "srf_tf/tf_topics.hpp"
 
 namespace srf_viz::qt {
 
@@ -38,7 +38,7 @@ class VizModel {
   VizModel& operator=(const VizModel&) = delete;
 
   [[nodiscard]] srf_engine::Node& node() { return node_; }
-  [[nodiscard]] srf_engine::Buffer& tf_buffer() { return buffer_; }
+  [[nodiscard]] srf_tf::Buffer& tf_buffer() { return buffer_; }
 
   void set_fixed_frame(std::string frame);
   [[nodiscard]] std::string fixed_frame() const { return fixed_frame_; }
@@ -125,8 +125,8 @@ class VizModel {
   [[nodiscard]] static double monotonic_now();
 
   srf_engine::Node node_;
-  srf_engine::Buffer buffer_;
-  srf_engine::TransformListener listener_;
+  srf_tf::Buffer buffer_;
+  srf_tf::TransformListener listener_;
   mutable std::mutex mutex_;
   std::map<std::string, Stat> stats_;
   std::shared_ptr<const srf_engine::msgs::LaserScan> scan_;

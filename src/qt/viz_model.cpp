@@ -47,8 +47,8 @@ VizModel::VizModel(srf_engine::Context& context)
   subscribe_latest<srf_engine::msgs::Path>("moveit_path", moveit_path_, srf_engine::QOS_DEFAULT);
   subscribe_latest<srf_engine::msgs::JointState>("joint_states", joint_states_, srf_engine::QOS_DEFAULT);
   subscribe_latest<srf_engine::msgs::String>("slam_status", slam_status_, srf_engine::QOS_LATCHED);
-  subscribe_stats_only(srf_engine::TF_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF);
-  subscribe_stats_only(srf_engine::TF_STATIC_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF_STATIC);
+  subscribe_stats_only(srf_tf::TF_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF);
+  subscribe_stats_only(srf_tf::TF_STATIC_TOPIC_NAME, "tf2_msgs/TFMessage", srf_engine::QOS_TF_STATIC);
   subscribe_stats_only(kRosoutTopic, "rcl_interfaces/Log", srf_engine::QOS_DEFAULT);
   node_.subscribe<srf_engine::msgs::Log>(kRosoutTopic, [this](const srf_engine::msgs::Log& log) { store_log(log); }, srf_engine::QOS_DEFAULT);
 }
@@ -62,7 +62,7 @@ void VizModel::subscribe_stats_only(const std::string& topic, const std::string&
     std::lock_guard<std::mutex> lock(mutex_);
     stats_[topic] = Stat{type, 0, 0.0, 0.0};
   }
-  if (topic == srf_engine::TF_TOPIC_NAME) {
+  if (topic == srf_tf::TF_TOPIC_NAME) {
     node_.subscribe<srf_engine::msgs::TFMessage>(
         topic,
         [this, topic](const srf_engine::msgs::TFMessage&) {
@@ -76,7 +76,7 @@ void VizModel::subscribe_stats_only(const std::string& topic, const std::string&
           stat.last = now;
         },
         qos);
-  } else if (topic == srf_engine::TF_STATIC_TOPIC_NAME) {
+  } else if (topic == srf_tf::TF_STATIC_TOPIC_NAME) {
     node_.subscribe<srf_engine::msgs::TFMessage>(
         topic,
         [this, topic](const srf_engine::msgs::TFMessage&) {
@@ -291,7 +291,7 @@ std::optional<srf_engine::msgs::PoseStamped> VizModel::pose_in_fixed(const std::
     try {
       return std::optional<srf_engine::msgs::TransformStamped>(
           buffer_.lookup_transform(target, frame, stamp));
-    } catch (const srf_engine::TransformException&) {
+    } catch (const srf_tf::TransformException&) {
       return std::optional<srf_engine::msgs::TransformStamped>{};
     }
   };
@@ -319,11 +319,11 @@ std::optional<srf_engine::msgs::TransformStamped> VizModel::transform_in_fixed(c
   }
   try {
     return buffer_.lookup_transform(fixed_frame_, frame, std::nullopt);
-  } catch (const srf_engine::TransformException&) {
+  } catch (const srf_tf::TransformException&) {
     if (fixed_frame_ == "map") {
       try {
         return buffer_.lookup_transform("odom", frame, std::nullopt);
-      } catch (const srf_engine::TransformException&) {
+      } catch (const srf_tf::TransformException&) {
       }
     }
     return std::nullopt;

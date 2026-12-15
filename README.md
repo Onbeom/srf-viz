@@ -1,3 +1,5 @@
+English · [한국어](README_KO.md)
+
 # srf-viz — SRF viewers
 
 Three viewers for [SRF](https://github.com/dooboostore-robotics/srf#readme) robots: a **Qt** desktop viewer (3D and 2D map), a **terminal** viewer that works over SSH, and a **web** viewer served on `:8080` to any browser. All three attach to a robot (or the simulator) over srf's [PeerNetwork](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/peer-network.md) and draw only what the robot publishes — TF, URDF, maps, costmaps, scans, paths, logs — and every panel or tab is a plugin.
