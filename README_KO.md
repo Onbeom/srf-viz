@@ -94,7 +94,7 @@ set(SRF_BUILD_VIZ_TUI OFF)   # only what you use: web here
 FetchContent_Declare(srf_viz GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-viz.git GIT_TAG main GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(srf_viz)
 
-add_executable(my_viewer main.cpp)              # e.g. a copy of apps/web/main.cpp
+add_executable(my_viewer main.cpp)              # e.g. a copy of src/web/main.cpp
 target_link_libraries(my_viewer PRIVATE srf_viz::web)
 ```
 
@@ -151,6 +151,8 @@ target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz:
 
 작은 C++ gateway(Qt 없음)가 페이지를 서비스하고, topic·명령·JSON RPC 를 WebSocket 으로 중계한다. 모든 패널은 JS plugin(`www/plugins/*.js`)이고 C++ 쪽 짝인 `srf_viz::web::VizWebPlugin` 이 있다. 이 클래스의 `configure()` 가 패널에 필요한 topic, RPC, static 폴더를 추가한다 — Qt plugin, 터미널 plugin 과 같은 구조다. 자세한 내용: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
 
+코어 페이지는 격자만 그린다. 지도 위 레이어는 데이터를 가진 라이브러리의 표시 플러그인이다 — `map` (srf-map), costmap · 경로 · 목표 (srf-nav `navigation`), `tf` 와 로봇 모델 (srf-tf), `odometry` (srf-localization), 레이저 scan (lds03-srf). 그래서 `srf_viz_web` 만 띄우면 로봇에 붙어도 빈 격자이고, 프로젝트 게이트웨이가 필요한 플러그인을 등록한다 ([recycling-ws/viz/web/main.cpp](https://github.com/dooboostore-robotics/srf-examples/blob/main/recycling-ws/viz/web/main.cpp) 참고).
+
 ## 터미널 뷰어 (SSH 로도 동작)
 
 ```bash
@@ -185,8 +187,8 @@ Qt 뷰어는 `package://<package>/<path>` 로 주어진 URDF mesh 를 그린다.
 include/srf_viz/qt/     Qt viewer public headers (srf_viz::qt, srf_viz::qt_plugins)
 include/srf_viz/web/    web viewer gateway headers (srf_viz::web)
 include/srf_viz/tui/    terminal viewer headers (srf_viz::tui, srf_viz::tui_plugins)
-src/qt/  src/web/  src/tui/      implementation; built-in panels/tabs in src/qt/plugins/, src/tui/plugins/
-apps/qt/  apps/web/  apps/tui/   the stand-alone viewer executables (main.cpp)
+src/qt/  src/web/  src/tui/      implementation and the stand-alone viewer executables (main.cpp); built-in panels/tabs in src/qt/plugins/, src/tui/plugins/
+plugins/<name>/                 plugins with a panel in every viewer: qt/, tui/, web/ (+ shared model); now plugins/diagnostics/
 www/                    web viewer page: index.html, app.js (host API), style.css, plugins/*.js, vendor/
 tests/                  unit tests
 docs/                   qt-plugins.md · web.md · tui.md · images/

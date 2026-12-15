@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
   srf_viz::qt::VizCliDefaults defaults;
   defaults.fixed_frame = "odom";
   defaults.tab = "3d";
-  defaults.plugins = "teleop";
+  defaults.plugins = "teleop,diagnostics";
 
   srf_viz::qt::VizOptions options;
   bool help = false;
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
   }
 
   srf_viz::qt::VizPluginRegistry registry;
-  srf_viz::qt::register_core_plugins(registry, options.plugins);
+  srf_viz::qt::register_qt_plugins(registry, options.plugins);
 
   // 원격 Viz도 별도 net::Client 대신 App + PeerNetwork를 쓴다.
   srf_engine::App app(nullptr, srf_viz::qt::peer_network_options(options));

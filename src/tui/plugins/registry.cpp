@@ -5,11 +5,13 @@ namespace srf_viz::tui {
 std::unique_ptr<ITuiPlugin> make_topics_plugin();
 std::unique_ptr<ITuiPlugin> make_teleop_plugin();
 std::unique_ptr<ITuiPlugin> make_log_plugin();
+std::unique_ptr<ITuiPlugin> make_diagnostics_plugin();  // plugins/diagnostics/tui
 
-void register_core_tui_plugins(TuiPluginRegistry& registry) {
+void register_tui_plugins(TuiPluginRegistry& registry) {
   registry.add("topics", make_topics_plugin);
   registry.add("teleop", make_teleop_plugin);
   registry.add("log", make_log_plugin);
+  registry.add("diagnostics", make_diagnostics_plugin);
 }
 
 }  // namespace srf_viz::tui

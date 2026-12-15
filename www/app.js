@@ -5,7 +5,7 @@ const textEncoder = new TextEncoder();
 const KIND_NAMES = {
   1: 'Twist', 2: 'String', 3: 'TF', 4: 'Scan', 5: 'Imu', 6: 'Odom',
   7: 'JointState', 8: 'Grid', 9: 'Path', 10: 'Diagnostics', 11: 'Log',
-  12: 'Pose', 13: 'PoseCov', 14: 'Empty', 15: 'Bool', 17: 'Image', 19: 'MapMarkers',
+  12: 'Pose', 13: 'PoseCov', 14: 'Empty', 15: 'Bool', 17: 'Image', 19: 'MapMarkers', 20: 'DiagnosticStatus',
 };
 
 const state = {
@@ -16,29 +16,9 @@ const state = {
   stats: new Map(),
   subscribers: new Map(),
   tf: new Map(),
-  goalMode: 'move',
-  lastGoal: null,
-  waypoints: [],
-  multiGoal: false,
-  goalArmed: false,
-  poseArmed: false,
+  // 표시 켜고 끄기. 코어는 격자만 — 나머지 (지도 · costmap · TF · 로봇 모델 · odom · scan …) 는 플러그인이 host.addOverlay 로 더한다
   settings: {
     grid: true,
-    map: true,
-    global_costmap: false,
-    local_costmap: false,
-    scan: true,
-    path: true,
-    local_plan: true,
-    robot: true,
-    tf: true,
-    odom: true,
-    filtered: true,
-    trail: true,
-    urdf_visual: true,
-    urdf_collision: false,
-    axes: true,
-    joint_axes: false,
   },
 };
 
@@ -57,12 +37,13 @@ let currentPluginEntry = null;
 
 // ---- URL 상태 (SPA): 새로고침해도 보던 탭/표시 그대로 ----
 const urlParams = new URLSearchParams(location.search);
+let requestedDisplays = null;  // URL 의 displays= — 플러그인이 나중에 더하는 표시에도 적용한다
 {
   const requested = urlParams.get('displays');
   if (requested !== null) {
-    const enabled = new Set(requested.split(',').filter(Boolean));
+    requestedDisplays = new Set(requested.split(',').filter(Boolean));
     for (const key of Object.keys(state.settings)) {
-      state.settings[key] = enabled.has(key);
+      state.settings[key] = requestedDisplays.has(key);
     }
   }
 }
@@ -129,6 +110,19 @@ class Writer {
   }
   bytes(value) { this.data.push(...value); }
   result() { return new Uint8Array(this.data); }
+}
+
+function readDiagnosticStatus(reader) {
+  const level = reader.u8();
+  const name = reader.str();
+  const message = reader.str();
+  const hardware_id = reader.str();
+  const values = [];
+  const valueCount = reader.u32();
+  for (let item = 0; item < valueCount; ++item) {
+    values.push({ key: reader.str(), value: reader.str() });
+  }
+  return { level, name, message, hardware_id, values };
 }
 
 function readHeader(reader) {
@@ -268,21 +262,13 @@ function decodeFrame(buffer) {
       const header = readHeader(reader);
       const count = reader.u32();
       const status = [];
-      for (let index = 0; index < count; ++index) {
-        const level = reader.u8();
-        const name = reader.str();
-        const message = reader.str();
-        const hardware_id = reader.str();
-        const values = [];
-        const valueCount = reader.u32();
-        for (let item = 0; item < valueCount; ++item) {
-          values.push({ key: reader.str(), value: reader.str() });
-        }
-        status.push({ level, name, message, hardware_id, values });
-      }
+      for (let index = 0; index < count; ++index) status.push(readDiagnosticStatus(reader));
       value = { header, status };
       break;
     }
+    case 20:  // diagnostic_msgs/DiagnosticStatus (diagnostics_toplevel_state)
+      value = readDiagnosticStatus(reader);
+      break;
     case 11: {
       const stamp = reader.f64();
       const level = reader.u8();
@@ -990,39 +976,6 @@ function sendString(topicName, text) {
   writer.str(text);  // u16 길이: 65535 바이트까지 — 긴 것은 부르는 쪽이 나눠 보낸다
   return sendBinary(topicName, 2, writer.data);
 }
-const goalSentListeners = [];
-function addGoalSentListener(listener) { goalSentListeners.push(listener); }
-const poseSentListeners = [];
-function addPoseSentListener(listener) { poseSentListeners.push(listener); }
-
-function sendInitialPose(x, y, yaw = 0) {
-  const writer = new Writer();
-  writer.f64(Date.now() / 1000);
-  writer.str('map');
-  writer.f64(x); writer.f64(y); writer.f64(0);
-  writer.f64(0); writer.f64(0); writer.f64(Math.sin(yaw / 2)); writer.f64(Math.cos(yaw / 2));
-  for (let index = 0; index < 36; ++index) {
-    writer.f64(index === 0 ? 0.25 : index === 7 ? 0.25 : index === 35 ? 0.0685 : 0.0);
-  }
-  return sendBinary('initialpose', 13, writer.data);
-}
-
-function sendGoal(x, y, yaw = 0) {
-  state.lastGoal = { x, y, yaw, preview: state.goalMode === 'preview' };
-  const method = state.goalMode === 'preview'
-    ? 'nav/compute_path_to_pose'
-    : 'nav/navigate_to_pose';
-  return rpc(method, { x, y, yaw })
-    .then((response) => {
-      if (!response.accepted) throw new Error(response.error || 'goal rejected');
-      return response;
-    })
-    .catch((error) => {
-      toast(`navigation: ${error.message}`);
-      return null;
-    });
-}
-
 function onTopic(topicName, callback, options = {}) {
   if (currentPluginEntry) {
     const source = currentPluginEntry.title || currentPluginEntry.name || 'plugin';
@@ -1102,13 +1055,8 @@ function activateView(id) {
 }
 
 const viewToolDefs = [
-  ['Visual', 'urdf_visual'],
-  ['Collision', 'urdf_collision'],
-  ['Axes', 'axes'],
-  ['Joint Axes', 'joint_axes'],
   ['Grid', 'grid'],
-  ['Scan', 'scan'],
-];
+];  // 나머지 (Visual · Collision · Axes · Scan …) 는 플러그인이 addOverlay 의 tool 로 더한다
 
 function syncViewTools() {
   for (const button of document.querySelectorAll('.view-tool')) {
@@ -1376,9 +1324,11 @@ const host = {
   onTopic,
   // 지도 위에 덧그린다: { key, label, visible, draw2d(ctx, { worldToScreen, screenToWorld, scale }), draw3d(ctx, { project3d }) }
   //   key·label을 주면 Displays에 켜고 끄는 칸이 생긴다 (visible: 처음 켜짐 여부, 기본 true · color: 범례 색 CSS). tool 도 주면 3D·Map 위쪽 토글 버튼도 생긴다
+  //   order (2D 그리는 순서, 작을수록 먼저 · 기본 60) · order3d (3D, 기본 order) · bounds() → {minX, minY, maxX, maxY} (Fit 이 맞춘다)
+  //   draw 없이 key·label·tool 만 주면 다른 표시가 읽는 켜고 끄기 칸만 생긴다 (예: URDF visual · collision)
   addOverlay(overlay) {
     if (overlay.key && !(overlay.key in state.settings)) {
-      state.settings[overlay.key] = overlay.visible !== false;
+      state.settings[overlay.key] = requestedDisplays ? requestedDisplays.has(overlay.key) : overlay.visible !== false;
       addDisplay(overlay.key, overlay.label || overlay.key, overlay.color);
     }
     if (overlay.key && overlay.tool) addViewToolButton(overlay.tool, overlay.key);  // 3D·Map 위쪽 토글 버튼
@@ -1387,6 +1337,12 @@ const host = {
   },
   // 지도(2D) 왼쪽 클릭을 받는다: callback({x, y} 지도 좌표, event). null이면 놓는다.
   captureMapClick(callback) { mapCapture = callback || null; },
+  // 지도(2D) 누르고 끄는 도구 (예: srf-nav 목표 · 2D Pose): { active() → 지금 받을지, down(world, event), move(world, event),
+  //   up(world, event), cancel() (핀치로 끊겼다) }. 반환값을 부르면 뗀다
+  addMapTool(tool) {
+    mapTools.push(tool);
+    return () => { const index = mapTools.indexOf(tool); if (index >= 0) mapTools.splice(index, 1); };
+  },
   registerTopic,
   subscribeTopic(name) { return setTopicSubscribed(name, true); },
   unsubscribeTopic(name) { return setTopicSubscribed(name, false); },
@@ -1413,13 +1369,9 @@ const host = {
     }
   },
   sendJointState,
-  setGoalMode(mode) { state.goalMode = mode === 'preview' ? 'preview' : 'move'; },
-  cancelNavigation() {
-    return rpc('nav/cancel').catch((error) => {
-      toast(`cancel: ${error.message}`);
-      return { ok: false };
-    });
-  },
+  // 바이너리 토픽 보내기 (kind = net_protocol Kind 번호, payload = Writer 로 만든 바이트)
+  sendBinary,
+  Writer,
   setArmTorque(on) {
     return rpc('arm/set_torque', { on: Boolean(on) }).catch((error) => {
       toast(`arm torque: ${error.message}`);
@@ -1447,26 +1399,26 @@ const host = {
       return { success: false };
     });
   },
-  fitMap: fitToMap,
-  setMultiGoal(enabled) { state.multiGoal = Boolean(enabled); },
-  setGoalArmed(enabled) { state.goalArmed = Boolean(enabled); },
-  setPoseArmed(enabled) { state.poseArmed = Boolean(enabled); },
-  onPoseSent(listener) { addPoseSentListener(listener); },
-  onGoalSent(listener) { addGoalSentListener(listener); },
-  waypointCount() { return state.waypoints.length; },
-  clearWaypoints() { state.waypoints = []; },
-  sendWaypoints(preview) {
-    const method = preview ? 'nav/compute_path_through_poses' : 'nav/navigate_through_poses';
-    return rpc(method, {
-      poses: state.waypoints.map(({ x, y, yaw }) => ({ x, y, yaw })),
-    }).then((response) => {
-      if (!response.accepted) throw new Error(response.error || 'goal rejected');
-      return response;
-    });
-  },
+  // 표시들이 준 bounds() 를 모두 담게 2D 뷰를 맞춘다 (지도 load 직후 등)
+  fitMap: fitView,
   toast,
   robotPose,
   lookup,
+  // frame → 고정 frame (map, 없으면 odom) 에서의 {x, y, yaw}. 2D 표시가 메시지 frame 을 옮길 때 쓴다
+  frameTransform,
+  transformPoint,
+  yawOf,
+  mat4Apply,
+  tfFrames() { return [...state.tf.keys()]; },
+  // 그리기 도우미 (표시의 draw2d · draw3d 안에서 부른다)
+  draw: {
+    arrow2d: (origin, yaw, length, color, label) => drawYawArrow(origin, yaw, length, color, label),
+    grid2d: (message, builder, alpha) => drawGridMessage(message, builder, alpha),  // OccupancyGrid → builder(grid) 캔버스를 바닥에
+    grid3d: (message, builder, alpha) => draw3dOccupancyGrid(message, builder, alpha),
+    box3d: draw3dBox,
+    primitive3d: draw3dPrimitive,  // urdfPrimitives 한 개를 base 변환 {x, y, yaw} 에
+    mesh3d: draw3dMesh,  // urdfMeshItems 를 base 변환에 ({color: [r, g, b], alpha})
+  },
   armPoints,
   urdfJointAxes,
   urdfBoxes,
@@ -1540,24 +1492,9 @@ const host = {
   }
 }
 
-const PLAN_COLOR = '#ff3d00';  // 진한 주황빨강 — odom 분홍·costmap 자홍·지도 파랑과 겹치지 않게
-const COSTMAP_LEGEND = 'linear-gradient(90deg, rgb(0,0,255), rgb(255,0,0) 70%, rgb(0,255,255) 70%, rgb(0,255,255) 85%, rgb(255,0,255) 85%)';  // 낮음→높음 · 몸 안 · 벽
-// [key, 이름, 범례 색 (CSS background) — 지도에 그리는 색과 같게]
+// [key, 이름, 범례 색 (CSS background)] — 코어는 격자만. 나머지는 플러그인 (host.addOverlay)
 const displays = [
   ['grid', 'Grid', '#3a4352'],
-  ['map', 'Map', 'linear-gradient(90deg, #1d2430 50%, #a9b4c6 50%)'],  // 벽 · 빈 곳
-  ['global_costmap', 'Global costmap', COSTMAP_LEGEND],
-  ['local_costmap', 'Local costmap', COSTMAP_LEGEND],
-  ['scan', 'Laser scan', 'rgb(255, 85, 85)'],
-  ['path', 'Plan', PLAN_COLOR],
-  ['local_plan', 'Local plan', '#54d18c'],
-  ['robot', 'Robot model', null],
-  ['urdf_visual', 'URDF visual', null],
-  ['urdf_collision', 'URDF collision', null],
-  ['tf', 'TF axes', 'linear-gradient(90deg, #ff4040 33%, #40d040 33% 66%, #4080ff 66%)'],  // x 빨강 · y 초록 · z 파랑
-  ['odom', 'Odom', '#ff5fd2'],
-  ['filtered', 'Odometry filtered', '#50dcff'],
-  ['trail', 'Robot trail (지나온 길)', 'linear-gradient(#1b2230 20%, #ffffff 20% 80%, #1b2230 80%)'],  // 흰 선 · 어두운 테두리
 ];
 
 function addDisplay(key, label, color) {
@@ -1737,7 +1674,7 @@ updateRobotStatus();
 connect();
 
 // canvas/view composition: 플러그인(내장 뷰 포함)이 addView로 탭을 만든다.
-const mapView = host.addView({ id: 'map', title: 'Map' });
+const mapView = host.addView({ id: 'map', title: '2D' });  // 바닥 그림 (지도 · costmap … 은 플러그인 표시)
 const canvas = document.createElement('canvas');
 canvas.id = 'scene';
 mapView.panel.append(canvas);
@@ -1756,7 +1693,7 @@ let dragging = false;
 let dragged = false;
 let dragStart = { x: 0, y: 0 };
 let lastPointer = { x: 0, y: 0 };
-let waypointDraft = null;  // {x, y, cx, cy}: 누른 지점 + 현재 드래그 지점
+let activeTool = null;  // 누른 동안 이벤트를 받는 지도 도구 (host.addMapTool)
 const mapPointers = new Map();  // 모바일 핀치용 활성 포인터
 let mapPinch = null;            // {distance}
 let mapPinchLinger = false;     // 핀치가 끝난 뒤 클릭/goal 오발 방지
@@ -1799,6 +1736,11 @@ function worldToScreen(x, y) {
 // 플러그인이 지도 위에 덧그리기 (2D·3D) · 지도 클릭 받기 (host.addOverlay / host.captureMapClick)
 const overlays = [];
 let mapCapture = null;
+const mapTools = [];
+const mapWorld = (event) => {
+  const rect = canvas.getBoundingClientRect();
+  return screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+};
 
 canvas.addEventListener('pointerdown', (event) => {
   mapPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -1808,7 +1750,7 @@ canvas.addEventListener('pointerdown', (event) => {
     const [a, b] = [...mapPointers.values()];
     mapPinch = { distance: Math.hypot(a.x - b.x, a.y - b.y) };
     mapPinchLinger = true;
-    waypointDraft = null;
+    if (activeTool) { try { activeTool.cancel?.(); } catch (error) { console.error(error); } activeTool = null; }
     dragging = false;
     dragged = true;
     event.preventDefault();
@@ -1824,13 +1766,10 @@ canvas.addEventListener('pointerdown', (event) => {
     event.preventDefault();
     return;
   }
-  if ((state.multiGoal || state.goalArmed || state.poseArmed) && event.button === 0) {
-    const rect = canvas.getBoundingClientRect();
-    const world = screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
-    waypointDraft = {
-      x: world.x, y: world.y, cx: world.x, cy: world.y,
-      mode: state.multiGoal ? 'waypoint' : state.poseArmed ? 'pose' : 'goal',
-    };
+  const tool = event.button === 0 ? mapTools.find((item) => { try { return item.active?.(); } catch (error) { return false; } }) : null;
+  if (tool) {  // 플러그인 도구가 누르기~떼기를 맡는다 (목표 · 2D Pose · 웨이포인트)
+    activeTool = tool;
+    try { tool.down?.(mapWorld(event), event); } catch (error) { console.error('map tool', error); }
     event.preventDefault();
     return;
   }
@@ -1862,9 +1801,8 @@ canvas.addEventListener('pointermove', (event) => {
   const world = screenToWorld(event.clientX - canvas.getBoundingClientRect().left,
                               event.clientY - canvas.getBoundingClientRect().top);
   $('cursor').textContent = `${world.x.toFixed(2)}, ${world.y.toFixed(2)}`;
-  if (waypointDraft) {
-    waypointDraft.cx = world.x;
-    waypointDraft.cy = world.y;
+  if (activeTool) {
+    try { activeTool.move?.(world, event); } catch (error) { console.error('map tool', error); }
     return;
   }
   if (dragging) {
@@ -1887,39 +1825,14 @@ canvas.addEventListener('pointerup', (event) => {
     }
     return;  // 핀치 후에는 클릭/goal/waypoint 처리 안 함
   }
-  if (waypointDraft) {
-    const dx = waypointDraft.cx - waypointDraft.x;
-    const dy = waypointDraft.cy - waypointDraft.y;
-    const yaw = (dx * dx + dy * dy > 1e-4) ? Math.atan2(dy, dx) : 0;
-    if (waypointDraft.mode === 'goal') {
-      sendGoal(waypointDraft.x, waypointDraft.y, yaw);
-      state.goalArmed = false;
-      for (const listener of goalSentListeners) {
-        try { listener(); } catch (error) { console.error(error); }
-      }
-    } else if (waypointDraft.mode === 'pose') {
-      sendInitialPose(waypointDraft.x, waypointDraft.y, yaw);
-      state.poseArmed = false;
-      for (const listener of poseSentListeners) {
-        try { listener(); } catch (error) { console.error(error); }
-      }
-    } else {
-      state.waypoints.push({ x: waypointDraft.x, y: waypointDraft.y, yaw });
-    }
-    waypointDraft = null;
+  if (activeTool) {
+    const tool = activeTool;
+    activeTool = null;
+    try { tool.up?.(mapWorld(event), event); } catch (error) { console.error('map tool', error); }
     canvas.focus();
     return;
   }
   dragging = false;
-  if (!dragged && !state.multiGoal && state.goalArmed) {
-    const world = screenToWorld(event.clientX - canvas.getBoundingClientRect().left,
-                                event.clientY - canvas.getBoundingClientRect().top);
-    sendGoal(world.x, world.y);
-    state.goalArmed = false;
-    for (const listener of goalSentListeners) {
-      try { listener(); } catch (error) { console.error(error); }
-    }
-  }
 });
 canvas.addEventListener('pointercancel', (event) => {
   mapPointers.delete(event.pointerId);
@@ -1941,30 +1854,28 @@ canvas.addEventListener('wheel', (event) => {
   view.cy += before.y - after.y;
 }, { passive: false });
 
-$('fit').addEventListener('click', () => {
-  const map = topic('map');
-  if (map) {
-    view.cx = map.origin.position.x + map.width * map.resolution / 2;
-    view.cy = map.origin.position.y + map.height * map.resolution / 2;
-    const bounds = Math.max(map.width * map.resolution, map.height * map.resolution, 1);
-    view.scale = Math.min(canvas.clientWidth, canvas.clientHeight) / bounds * 0.9;
-    $('follow').checked = false;
+// 표시들이 준 bounds() 를 모두 담게 2D 뷰를 맞춘다. 아무도 안 주면 원점 · 기본 배율로
+function fitView() {
+  let box = null;
+  for (const overlay of overlays) {
+    if (overlay.key && !state.settings[overlay.key]) continue;
+    let b = null;
+    try { b = overlay.bounds?.(); } catch (error) { console.error('bounds', error); }
+    if (!b || ![b.minX, b.minY, b.maxX, b.maxY].every(Number.isFinite)) continue;
+    box = box ? { minX: Math.min(box.minX, b.minX), minY: Math.min(box.minY, b.minY), maxX: Math.max(box.maxX, b.maxX), maxY: Math.max(box.maxY, b.maxY) } : { ...b };
+  }
+  if (!box) {
+    view.cx = 0; view.cy = 0; view.scale = 60;
     return;
   }
-  view.cx = 0; view.cy = 0; view.scale = 60;
-});
-
-// 지도 전체가 보이도록 뷰를 맞춘다 (지도 load 직후).
-function fitToMap() {
-  const map = topic('map');
-  if (!map || !map.width || !map.height) return;
-  view.cx = map.origin.position.x + map.width * map.resolution / 2;
-  view.cy = map.origin.position.y + map.height * map.resolution / 2;
-  const bounds = Math.max(map.width * map.resolution, map.height * map.resolution, 1);
-  view.scale = Math.min(canvas.clientWidth, canvas.clientHeight) / bounds * 0.9;
+  view.cx = (box.minX + box.maxX) / 2;
+  view.cy = (box.minY + box.maxY) / 2;
+  const size = Math.max(box.maxX - box.minX, box.maxY - box.minY, 1);
+  view.scale = Math.min(canvas.clientWidth, canvas.clientHeight) / size * 0.9;
   const follow = document.getElementById('follow');
   if (follow) follow.checked = false;
 }
+$('fit').addEventListener('click', fitView);
 
 function drawGrid() {
   if (!state.settings.grid) return;
@@ -2002,71 +1913,8 @@ function drawGrid() {
   context.stroke();
 }
 
-function mapCanvas(grid) {
-  if (grid._canvas) return grid._canvas;
-  if (!grid.width || !grid.height) return null;
-  const image = document.createElement('canvas');
-  image.width = grid.width;
-  image.height = grid.height;
-  const imageContext = image.getContext('2d');
-  const imageData = imageContext.createImageData(grid.width, grid.height);
-  const pixels = imageData.data;
-  for (let y = 0; y < grid.height; ++y) {
-    for (let x = 0; x < grid.width; ++x) {
-      const value = grid.data[y * grid.width + x];
-      const index = (y * grid.width + x) * 4;
-      if (value < 0) {
-        pixels[index] = 12; pixels[index + 1] = 16; pixels[index + 2] = 22; pixels[index + 3] = 0;
-      } else if (value >= 65) {
-        pixels[index] = 28; pixels[index + 1] = 34; pixels[index + 2] = 44; pixels[index + 3] = 255;
-      } else {
-        pixels[index] = 150; pixels[index + 1] = 160; pixels[index + 2] = 172; pixels[index + 3] = 255;
-      }
-    }
-  }
-  imageContext.putImageData(imageData, 0, 0);
-  grid._canvas = image;
-  return image;
-}
-
-function costmapCanvas(grid) {
-  if (grid._costCanvas) return grid._costCanvas;
-  if (!grid.width || !grid.height) return null;
-  const image = document.createElement('canvas');
-  image.width = grid.width;
-  image.height = grid.height;
-  const imageContext = image.getContext('2d');
-  const imageData = imageContext.createImageData(grid.width, grid.height);
-  const pixels = imageData.data;
-  // Qt Viz의 costmap_color()와 같은 팔레트:
-  //   -1 unknown(회청록) / 0 free(투명) / 1..98 blue→red / 99 inscribed(cyan) / 100 lethal(magenta)
-  for (let index = 0; index < grid.data.length; ++index) {
-    const value = grid.data[index];
-    const offset = index * 4;
-    let r = 0, g = 0, b = 0, a = 0;
-    if (value < 0) {
-      r = 90; g = 120; b = 120; a = 80;
-    } else if (value === 0) {
-      a = 0;
-    } else if (value >= 100) {
-      r = 255; b = 255; a = 225;
-    } else if (value === 99) {
-      g = 255; b = 255; a = 220;
-    } else {
-      const t = value / 99;
-      r = Math.round(255 * t);
-      b = Math.round(255 * (1 - t));
-      a = 190;
-    }
-    pixels[offset] = r; pixels[offset + 1] = g; pixels[offset + 2] = b; pixels[offset + 3] = a;
-  }
-  imageContext.putImageData(imageData, 0, 0);
-  grid._costCanvas = image;
-  return image;
-}
-
-function drawGridMessage(name, builder, alpha) {
-  const grid = topic(name);
+function drawGridMessage(message, builder, alpha) {
+  const grid = typeof message === 'string' ? topic(message) : message;
   if (!grid) return;
   const transform = frameTransform(grid.header.frame);
   if (!transform) return;
@@ -2085,78 +1933,6 @@ function drawGridMessage(name, builder, alpha) {
   }
   context.drawImage(image, 0, 0, grid.width * grid.resolution, grid.height * grid.resolution);
   context.restore();
-}
-
-function drawPath(message, color, width, marks = false) {
-  if (!message || message.poses.length === 0) return;
-  const transform = frameTransform(message.header.frame);
-  if (!transform) return;
-  context.beginPath();
-  let started = false;
-  for (const pose of message.poses) {
-    const point = transformPoint(transform, pose.pose.position.x, pose.pose.position.y);
-    const screen = worldToScreen(point.x, point.y);
-    if (!started) { context.moveTo(screen.x, screen.y); started = true; }
-    else context.lineTo(screen.x, screen.y);
-  }
-  context.strokeStyle = color;
-  context.lineWidth = width;
-  context.stroke();
-  if (!marks) return;
-  // 어디서 어디로: 시작 = 초록 점, 목적지 = 빨간 고리, 길을 따라 화면 40 px 마다 진행 방향 화살표
-  const screens = message.poses.map((pose) => {
-    const point = transformPoint(transform, pose.pose.position.x, pose.pose.position.y);
-    return worldToScreen(point.x, point.y);
-  });
-  context.fillStyle = color;
-  let travelled = 0;
-  for (let i = 1; i < screens.length; ++i) {
-    const dx = screens[i].x - screens[i - 1].x, dy = screens[i].y - screens[i - 1].y;
-    travelled += Math.hypot(dx, dy);
-    if (travelled < 40 || Math.hypot(dx, dy) < 0.5) continue;
-    travelled = 0;
-    const angle = Math.atan2(dy, dx);
-    context.beginPath();
-    context.moveTo(screens[i].x + 7 * Math.cos(angle), screens[i].y + 7 * Math.sin(angle));
-    context.lineTo(screens[i].x + 6 * Math.cos(angle + 2.5), screens[i].y + 6 * Math.sin(angle + 2.5));
-    context.lineTo(screens[i].x + 6 * Math.cos(angle - 2.5), screens[i].y + 6 * Math.sin(angle - 2.5));
-    context.closePath();
-    context.fill();
-  }
-  const first = screens[0], last = screens[screens.length - 1];
-  context.fillStyle = '#2ecc71';
-  context.beginPath();
-  context.arc(first.x, first.y, 5, 0, Math.PI * 2);
-  context.fill();
-  context.strokeStyle = '#ff3b30';
-  context.lineWidth = 2.5;
-  context.beginPath();
-  context.arc(last.x, last.y, 7, 0, Math.PI * 2);
-  context.stroke();
-}
-
-function drawScan() {
-  if (!state.settings.scan) return;
-  const scan = topic('scan');
-  if (!scan) return;
-  const transform = frameTransform(scan.header.frame);
-  if (!transform) return;
-  context.fillStyle = 'rgba(255, 85, 85, 0.9)';  // Qt Viz/RViz와 같은 빨강
-  const count = scan.ranges.length;
-  const stride = count > 720 ? 2 : 1;
-  const cosYaw = Math.cos(transform.yaw);
-  const sinYaw = Math.sin(transform.yaw);
-  for (let index = 0; index < count; index += stride) {
-    const range = scan.ranges[index];
-    if (!Number.isFinite(range) || range < scan.range_min || range > scan.range_max) continue;
-    const angle = scan.angle_min + index * scan.angle_increment;
-    const localX = Math.cos(angle) * range;
-    const localY = Math.sin(angle) * range;
-    const x = transform.x + cosYaw * localX - sinYaw * localY;
-    const y = transform.y + sinYaw * localX + cosYaw * localY;
-    const screen = worldToScreen(x, y);
-    context.fillRect(screen.x - 1, screen.y - 1, 2, 2);
-  }
 }
 
 function drawYawArrow(origin, yaw, length, color, label) {
@@ -2179,273 +1955,6 @@ function drawYawArrow(origin, yaw, length, color, label) {
     context.font = '11px system-ui';
     context.fillText(label, tip.x + 6, tip.y - 4);
   }
-}
-
-// Qt Viz와 같이 모든 TF 프레임의 x/y 축을 그린다 (2D 맵 뷰).
-function drawTfAxes() {
-  if (!state.settings.tf) return;
-  context.lineWidth = 1.2;
-  for (const frame of state.tf.keys()) {
-    const pose = frameTransform(frame);
-    if (!pose) continue;
-    const origin = worldToScreen(pose.x, pose.y);
-    const cos = Math.cos(pose.yaw);
-    const sin = Math.sin(pose.yaw);
-    const size = Math.max(0.12 * view.scale, 4);
-    context.strokeStyle = 'rgba(255, 90, 90, 0.9)';
-    context.beginPath();
-    context.moveTo(origin.x, origin.y);
-    context.lineTo(origin.x + cos * size, origin.y - sin * size);
-    context.stroke();
-    context.strokeStyle = 'rgba(90, 235, 120, 0.9)';
-    context.beginPath();
-    context.moveTo(origin.x, origin.y);
-    context.lineTo(origin.x - sin * size, origin.y - cos * size);
-    context.stroke();
-    if (frame === 'map' || frame === 'odom' || view.scale >= 90) {
-      context.fillStyle = 'rgba(190, 200, 215, 0.9)';
-      context.font = '10px system-ui';
-      context.fillText(frame, origin.x + 4, origin.y - 4);
-    }
-  }
-}
-
-// odom / odometry/filtered 위치와 방향 (Qt Viz의 분홍/하늘색 화살표).
-function drawOdometry() {
-  const sources = [
-    ['odom', 'odom', '#ff5fd2', 'odom'],
-    ['odometry/filtered', 'filtered', '#50dcff', 'filtered'],
-  ];
-  for (const [topicName, key, color, label] of sources) {
-    if (!state.settings[key]) continue;
-    const message = topic(topicName);
-    if (!message) continue;
-    const frame = frameTransform(message.header.frame);
-    if (!frame) continue;
-    const point = transformPoint(frame, message.pose.position.x, message.pose.position.y);
-    const yaw = frame.yaw + yawOf(message.pose.orientation);
-    drawYawArrow(worldToScreen(point.x, point.y), yaw, Math.max(0.35 * view.scale, 14), color, label);
-  }
-}
-
-// 로봇이 지나온 길 (map 의 base_footprint, 3 cm 마다) — RViz 처럼 선 + 0.3 m 마다 방향 화살표. 1 m 넘게 튀면 (위치를 다시 잡았다 · 지도를 바꿨다) 새로 시작
-const trail = [];
-function drawTrail() {
-  const pose = lookup('map', 'base_footprint');
-  if (pose) {
-    const last = trail[trail.length - 1];
-    if (last && Math.hypot(pose.x - last.x, pose.y - last.y) > 1.0) trail.length = 0;
-    if (!last || trail.length === 0 || Math.hypot(pose.x - last.x, pose.y - last.y) >= 0.03) trail.push({ x: pose.x, y: pose.y, yaw: pose.yaw });
-    if (trail.length > 4000) trail.splice(0, trail.length - 4000);
-  }
-  if (!state.settings.trail || trail.length < 2) return;
-  const screens = trail.map((p) => worldToScreen(p.x, p.y));
-  for (const [color, width] of [['rgba(27, 34, 48, 0.8)', 4], ['#ffffff', 2]]) {  // 어두운 테두리 위에 흰 선 (밝은 지도·어두운 벽 둘 다에서 보이게)
-    context.strokeStyle = color;
-    context.lineWidth = width;
-    context.beginPath();
-    screens.forEach((s, i) => (i === 0 ? context.moveTo(s.x, s.y) : context.lineTo(s.x, s.y)));
-    context.stroke();
-  }
-  let since = 0;
-  for (let i = 1; i < trail.length; ++i) {
-    since += Math.hypot(trail[i].x - trail[i - 1].x, trail[i].y - trail[i - 1].y);
-    if (since < 0.3) continue;
-    since = 0;
-    drawYawArrow(screens[i], trail[i].yaw, Math.max(0.12 * view.scale, 9), '#ffffff', '');
-  }
-}
-
-function drawWaypointArrow(screen, yaw, color) {
-  const length = Math.max(0.45 * view.scale, 18);
-  const tip = { x: screen.x + Math.cos(yaw) * length, y: screen.y - Math.sin(yaw) * length };
-  context.strokeStyle = color;
-  context.lineWidth = 2;
-  context.beginPath();
-  context.moveTo(screen.x, screen.y);
-  context.lineTo(tip.x, tip.y);
-  context.stroke();
-  const angle = Math.atan2(tip.y - screen.y, tip.x - screen.x);
-  context.beginPath();
-  context.moveTo(tip.x, tip.y);
-  context.lineTo(tip.x - Math.cos(angle - 0.45) * 8, tip.y - Math.sin(angle - 0.45) * 8);
-  context.lineTo(tip.x - Math.cos(angle + 0.45) * 8, tip.y - Math.sin(angle + 0.45) * 8);
-  context.closePath();
-  context.fillStyle = color;
-  context.fill();
-}
-
-function drawWaypoints2d() {
-  if (state.waypoints.length === 0 && !waypointDraft) return;
-  const screens = state.waypoints.map((point) => worldToScreen(point.x, point.y));
-  context.strokeStyle = 'rgba(255, 179, 107, 0.9)';
-  context.lineWidth = 1.5;
-  context.setLineDash([5, 4]);
-  context.beginPath();
-  screens.forEach((screen, index) => {
-    if (index === 0) context.moveTo(screen.x, screen.y);
-    else context.lineTo(screen.x, screen.y);
-  });
-  context.stroke();
-  context.setLineDash([]);
-  context.font = '11px system-ui';
-  screens.forEach((screen, index) => {
-    const point = state.waypoints[index];
-    drawWaypointArrow(screen, point.yaw || 0, 'rgba(255, 179, 107, 0.95)');
-    context.fillStyle = index === screens.length - 1 ? '#ffb36b' : 'rgba(255, 179, 107, 0.75)';
-    context.beginPath();
-    context.arc(screen.x, screen.y, 7, 0, Math.PI * 2);
-    context.fill();
-    context.fillStyle = '#1b2230';
-    context.fillText(String(index + 1), screen.x - (index + 1 >= 10 ? 6 : 3), screen.y + 4);
-  });
-  if (waypointDraft) {
-    const start = worldToScreen(waypointDraft.x, waypointDraft.y);
-    const dx = waypointDraft.cx - waypointDraft.x;
-    const dy = waypointDraft.cy - waypointDraft.y;
-    const yaw = (dx * dx + dy * dy > 1e-4) ? Math.atan2(dy, dx) : 0;
-    drawWaypointArrow(start, yaw, 'rgba(120, 200, 255, 0.95)');
-    context.strokeStyle = 'rgba(120, 200, 255, 0.9)';
-    context.lineWidth = 1.5;
-    context.beginPath();
-    context.arc(start.x, start.y, 7, 0, Math.PI * 2);
-    context.stroke();
-  }
-}
-
-// Map 뷰에서도 3D와 같은 URDF 형상을 위에서 본 footprint/링크로 그린다.
-// 기존에는 초록 화살표만 있어서 Qt Viz의 로봇 모델과 달라 보였다.
-function drawRobotModel2d() {
-  if (!state.settings.robot) return;
-  const base = frameTransform('base_link');
-  if (!base) return;
-  const c = Math.cos(base.yaw);
-  const s = Math.sin(base.yaw);
-  const toScreen = (point) => worldToScreen(
-      base.x + c * point[0] - s * point[1],
-      base.y + s * point[0] + c * point[1]);
-  const drawPrimitive2d = (primitive, fill, stroke) => {
-    if (primitive.type === 'box') {
-      // urdfPrimitives의 corners 순서: z가 +인 1,3,5,7이 위쪽 면이다.
-      const top = [1, 3, 7, 5].map((index) => toScreen(primitive.corners[index]));
-      context.beginPath();
-      context.moveTo(top[0].x, top[0].y);
-      for (const point of top.slice(1)) context.lineTo(point.x, point.y);
-      context.closePath();
-      context.fillStyle = fill;
-      context.fill();
-      context.strokeStyle = stroke;
-      context.lineWidth = 1;
-      context.stroke();
-    } else if (primitive.type === 'cylinder') {
-      const center = mat4Apply(primitive.transform, [0, 0, 0]);
-      const screen = toScreen(center);
-      context.beginPath();
-      context.arc(screen.x, screen.y, Math.max(1, primitive.radius * view.scale), 0, Math.PI * 2);
-      context.fillStyle = fill;
-      context.fill();
-      context.strokeStyle = stroke;
-      context.lineWidth = 1;
-      context.stroke();
-    } else if (primitive.type === 'sphere') {
-      const screen = toScreen(primitive.center);
-      context.beginPath();
-      context.arc(screen.x, screen.y, Math.max(1, primitive.radius * view.scale), 0, Math.PI * 2);
-      context.fillStyle = fill;
-      context.fill();
-      context.strokeStyle = stroke;
-      context.lineWidth = 1;
-      context.stroke();
-    }
-  };
-  const drawMesh2d = (items, fill, stroke) => {
-    context.fillStyle = fill;
-    context.strokeStyle = stroke;
-    context.lineWidth = 0.6;
-    const width = canvas.clientWidth / 2;  // DOM 크기 읽기를 삼각형마다 하지 않게 한 번만
-    const height = canvas.clientHeight / 2;
-    const k = view.scale;
-    for (const item of items) {
-      const m = item.transform;
-      for (const triangle of item.triangles) {
-        context.beginPath();
-        for (let v = 0; v < 3; ++v) {
-          const p = triangle[v];
-          const lx = m[0][0] * p[0] + m[0][1] * p[1] + m[0][2] * p[2] + m[0][3];
-          const ly = m[1][0] * p[0] + m[1][1] * p[1] + m[1][2] * p[2] + m[1][3];
-          const sx = width + (base.x + c * lx - s * ly - view.cx) * k;
-          const sy = height - (base.y + s * lx + c * ly - view.cy) * k;
-          if (v === 0) context.moveTo(sx, sy); else context.lineTo(sx, sy);
-        }
-        context.closePath();
-        context.fill();
-        if (stroke) context.stroke();
-      }
-    }
-  };
-  if (state.settings.urdf_visual) {
-    for (const primitive of urdfPrimitives(null, true)) {
-      const arm = isArmLink(primitive.name);
-      const isBase = primitive.name === 'base_link';
-      const fill = isBase ? 'rgba(84, 209, 140, 0.30)'
-                          : arm ? 'rgba(150, 165, 185, 0.20)'
-                                : 'rgba(190, 170, 110, 0.22)';
-      drawPrimitive2d(primitive, fill, isBase ? '#54d18c' : '#b8c2d2');
-    }
-    // 팔 visual은 mesh(위에서 본 삼각형). 3D/MoveIt과 같은 URDF mesh.
-    drawMesh2d(urdfMeshItems(isArmLink, true), 'rgba(150, 165, 185, 0.30)', '');
-  }
-  if (state.settings.urdf_collision) {
-    for (const primitive of urdfPrimitives(null, false)) {
-      drawPrimitive2d(primitive, 'rgba(255, 107, 107, 0.18)', '#ff6b6b');
-    }
-    drawMesh2d(urdfMeshItems(null, false), 'rgba(255, 107, 107, 0.18)', '');
-  }
-}
-
-function drawRobot() {
-  if (!state.settings.robot) return;
-  const pose = robotPose();
-  if (!pose) return;
-  const screen = worldToScreen(pose.x, pose.y);
-  context.save();
-  context.translate(screen.x, screen.y);
-  context.rotate(-pose.yaw);
-  context.beginPath();
-  context.moveTo(16, 0);
-  context.lineTo(-10, -9);
-  context.lineTo(-6, 0);
-  context.lineTo(-10, 9);
-  context.closePath();
-  context.fillStyle = '#54d18c';
-  context.fill();
-  context.restore();
-  if (state.settings.tf) {
-    const size = 28;
-    context.strokeStyle = '#ff6b6b';
-    context.beginPath(); context.moveTo(screen.x, screen.y);
-    context.lineTo(screen.x + Math.cos(pose.yaw) * size, screen.y - Math.sin(pose.yaw) * size);
-    context.stroke();
-    context.strokeStyle = '#6aa9ff';
-    context.beginPath(); context.moveTo(screen.x, screen.y);
-    context.lineTo(screen.x - Math.sin(pose.yaw) * size, screen.y - Math.cos(pose.yaw) * size);
-    context.stroke();
-  }
-}
-
-function drawGoal() {
-  const goal = state.lastGoal;
-  if (!goal) return;
-  const transform = frameTransform('map');
-  if (!transform) return;
-  const point = transformPoint(transform, goal.x, goal.y);
-  const screen = worldToScreen(point.x, point.y);
-  context.strokeStyle = goal.preview ? '#ffb36b' : '#54d18c';
-  context.lineWidth = 2;
-  context.beginPath();
-  context.moveTo(screen.x - 7, screen.y); context.lineTo(screen.x + 7, screen.y);
-  context.moveTo(screen.x, screen.y - 7); context.lineTo(screen.x, screen.y + 7);
-  context.stroke();
 }
 
 let size3d = null;  // draw3d 동안만: 점마다 DOM 크기를 읽지 않게 (mesh 는 프레임마다 수천 점)
@@ -2491,33 +2000,6 @@ function draw3dGrid() {
       context3d.moveTo(c.x, c.y);
       context3d.lineTo(d.x, d.y);
       context3d.stroke();
-    }
-  }
-}
-
-function draw3dScan() {
-  if (!state.settings.scan) return;
-  const scan = topic('scan');
-  if (!scan) return;
-  const transform = frameTransform(scan.header.frame);
-  if (!transform) return;
-  context3d.fillStyle = 'rgba(255, 85, 85, 0.9)';  // Qt Viz/RViz와 같은 빨강
-  const count = scan.ranges.length;
-  const stride = count > 720 ? 2 : 1;
-  const cy = Math.cos(transform.yaw);
-  const sy = Math.sin(transform.yaw);
-  for (let index = 0; index < count; index += stride) {
-    const range = scan.ranges[index];
-    if (!Number.isFinite(range) || range < scan.range_min || range > scan.range_max) continue;
-    const angle = scan.angle_min + index * scan.angle_increment;
-    const localX = Math.cos(angle) * range;
-    const localY = Math.sin(angle) * range;
-    const worldX = transform.x + cy * localX - sy * localY;
-    const worldY = transform.y + sy * localX + cy * localY;
-    const point = project3d(worldX, worldY, 0.05);
-    if (point) {
-      const size = Math.max(1, Math.min(3, 90 / point.depth));
-      context3d.fillRect(point.x - size * 0.5, point.y - size * 0.5, size, size);
     }
   }
 }
@@ -2690,341 +2172,6 @@ function draw3dMesh(items, transform, options = {}) {
   }
 }
 
-function draw3dRobot() {
-  if (!state.settings.robot) return;
-  const pose = robotPose();
-  const transform = frameTransform('base_link') || { x: 0, y: 0, yaw: 0 };
-  const c = Math.cos(transform.yaw);
-  const s = Math.sin(transform.yaw);
-  if (state.settings.urdf_visual) {
-    const basePrimitives = urdfPrimitives((name) => !isArmLink(name), true);
-    if (basePrimitives.length === 0 && pose) {
-      draw3dBox(pose.x, pose.y, pose.yaw, 0.28, 0.24, 0.13, '#7f899b');
-    } else {
-      for (const primitive of basePrimitives) {
-        draw3dPrimitive(primitive, transform);
-      }
-    }
-    // 팔 visual: URDF STL mesh. 로딩 전/실패면 기존 primitive/스틱으로 대체.
-    const armMeshes = urdfMeshItems(isArmLink, true);
-    const armPrimitives = armMeshes.length === 0 ? urdfPrimitives(isArmLink, true) : [];
-    if (armMeshes.length > 0) {
-      draw3dMesh(armMeshes, transform);
-    } else if (armPrimitives.length > 0) {
-      for (const primitive of armPrimitives) draw3dPrimitive(primitive, transform);
-    } else {
-      const points = [];
-      for (const point of armPoints()) {
-        const projected = project3d(transform.x + c * point.x - s * point.y,
-                                   transform.y + s * point.x + c * point.y, point.z);
-        if (projected) points.push(projected);
-      }
-      if (points.length > 1) {
-        context3d.strokeStyle = '#d7dde8';
-        context3d.lineWidth = 2;
-        context3d.beginPath();
-        context3d.moveTo(points[0].x, points[0].y);
-        for (let i = 1; i < points.length; ++i) context3d.lineTo(points[i].x, points[i].y);
-        context3d.stroke();
-        context3d.fillStyle = '#9aa6b9';
-        for (const point of points) {
-          context3d.beginPath();
-          context3d.arc(point.x, point.y, 3, 0, Math.PI * 2);
-          context3d.fill();
-        }
-      }
-    }
-  }
-  if (state.settings.urdf_collision) {
-    // base + arm collision primitive 전부
-    for (const primitive of urdfPrimitives(null, false)) {
-      draw3dPrimitive(primitive, transform);
-    }
-    // mesh collision 은 반투명 빨강으로 겹쳐 보여준다
-    const collisionMeshes = urdfMeshItems(null, false);
-    if (collisionMeshes.length > 0) {
-      draw3dMesh(collisionMeshes, transform, { color: [255, 107, 107], alpha: 0.30 });
-    }
-  }
-}
-
-function draw3dWaypoints() {
-  if (state.waypoints.length === 0) return;
-  context3d.font = '11px system-ui';
-  state.waypoints.forEach((waypoint, index) => {
-    const point = project3d(waypoint.x, waypoint.y, 0.05);
-    if (!point) return;
-    const tip = project3d(waypoint.x + Math.cos(waypoint.yaw || 0) * 0.45,
-                          waypoint.y + Math.sin(waypoint.yaw || 0) * 0.45, 0.05);
-    if (tip) {
-      context3d.strokeStyle = 'rgba(255, 179, 107, 0.9)';
-      context3d.lineWidth = 1.5;
-      context3d.beginPath();
-      context3d.moveTo(point.x, point.y);
-      context3d.lineTo(tip.x, tip.y);
-      context3d.stroke();
-    }
-    context3d.fillStyle = 'rgba(255, 179, 107, 0.9)';
-    context3d.beginPath();
-    context3d.arc(point.x, point.y, index === state.waypoints.length - 1 ? 5 : 3.5, 0, Math.PI * 2);
-    context3d.fill();
-    context3d.fillStyle = '#1b2230';
-    context3d.fillText(String(index + 1), point.x - 3, point.y + 4);
-  });
-}
-
-function draw3dArm() {
-  const arm = armPoints();
-  if (arm.length === 0) return;
-  const transform = frameTransform('base_link') || { x: 0, y: 0, yaw: 0 };
-  const c = Math.cos(transform.yaw);
-  const s = Math.sin(transform.yaw);
-  const tcp = arm[arm.length - 1];
-  const point = project3d(transform.x + c * tcp.x - s * tcp.y,
-                          transform.y + s * tcp.x + c * tcp.y, tcp.z);
-  if (!point) return;
-  context3d.fillStyle = '#ffb36b';
-  context3d.beginPath();
-  context3d.arc(point.x, point.y, 5, 0, Math.PI * 2);
-  context3d.fill();
-}
-
-function draw3dGoal() {
-  const goal = state.lastGoal;
-  if (!goal) return;
-  const transform = frameTransform('map');
-  if (!transform) return;
-  const x = transform.x + Math.cos(transform.yaw) * goal.x -
-            Math.sin(transform.yaw) * goal.y;
-  const y = transform.y + Math.sin(transform.yaw) * goal.x +
-            Math.cos(transform.yaw) * goal.y;
-  const bottom = project3d(x, y, 0);
-  const top = project3d(x, y, 0.5);
-  if (bottom && top) {
-    context3d.strokeStyle = '#54d18c';
-    context3d.lineWidth = 2;
-    context3d.beginPath();
-    context3d.moveTo(bottom.x, bottom.y);
-    context3d.lineTo(top.x, top.y);
-    context3d.stroke();
-    context3d.fillStyle = '#54d18c';
-    context3d.beginPath();
-    context3d.arc(top.x, top.y, 4, 0, Math.PI * 2);
-    context3d.fill();
-  }
-}
-
-function draw3dLinkAxes() {
-  if (!state.settings.axes) return;
-  const transform = frameTransform('base_link') || { x: 0, y: 0, yaw: 0 };
-  const c = Math.cos(transform.yaw);
-  const s = Math.sin(transform.yaw);
-  for (const frame of urdfLinkFrames()) {
-    if (frame.name === 'base_link') continue;
-    const x = transform.x + c * frame.point[0] - s * frame.point[1];
-    const y = transform.y + s * frame.point[0] + c * frame.point[1];
-    const origin = project3d(x, y, frame.point[2]);
-    if (!origin) continue;
-    const axes = [
-      [project3d(x + 0.03, y, frame.point[2]), '#ff6b6b'],
-      [project3d(x, y + 0.03, frame.point[2]), '#54d18c'],
-      [project3d(x, y, frame.point[2] + 0.03), '#6aa9ff'],
-    ];
-    context3d.lineWidth = 1;
-    for (const [end, color] of axes) {
-      if (!end) continue;
-      context3d.strokeStyle = color;
-      context3d.beginPath(); context3d.moveTo(origin.x, origin.y); context3d.lineTo(end.x, end.y); context3d.stroke();
-    }
-  }
-}
-
-function draw3dAxes() {
-  if (!state.settings.axes) return;
-  const origin = project3d(0, 0, 0);
-  if (!origin) return;
-  const axes = [
-    [project3d(0.6, 0, 0), '#ff6b6b'],
-    [project3d(0, 0.6, 0), '#54d18c'],
-    [project3d(0, 0, 0.6), '#6aa9ff'],
-  ];
-  context3d.lineWidth = 2;
-  for (const [point, color] of axes) {
-    if (!point) continue;
-    context3d.strokeStyle = color;
-    context3d.beginPath();
-    context3d.moveTo(origin.x, origin.y);
-    context3d.lineTo(point.x, point.y);
-    context3d.stroke();
-  }
-}
-
-function draw3dJointAxes() {
-  if (!state.settings.joint_axes) return;
-  const transform = frameTransform('base_link') || { x: 0, y: 0, yaw: 0 };
-  const c = Math.cos(transform.yaw);
-  const s = Math.sin(transform.yaw);
-  const toWorld = (point) => ({
-    x: transform.x + c * point.x - s * point.y,
-    y: transform.y + s * point.x + c * point.y,
-    z: point.z,
-  });
-  context3d.lineWidth = 2;
-  for (const joint of urdfJointAxes()) {
-    const point = joint.point;
-    const origin = project3d(toWorld(point).x, toWorld(point).y, point.z);
-    if (!origin) continue;
-    const length = 0.05;
-    const endPoint = {
-      x: point.x + joint.axis.x * length,
-      y: point.y + joint.axis.y * length,
-      z: point.z + joint.axis.z * length,
-    };
-    const endWorld = toWorld(endPoint);
-    const end = project3d(endWorld.x, endWorld.y, endPoint.z);
-    if (!end) continue;
-    context3d.strokeStyle = '#ff7bd5';
-    context3d.beginPath();
-    context3d.moveTo(origin.x, origin.y);
-    context3d.lineTo(end.x, end.y);
-    context3d.stroke();
-  }
-}
-
-// 3D: TF 프레임 축 (TF는 2D x/y/yaw만 디코드하므로 지면 근처에 그린다).
-function draw3dTfAxes() {
-  if (!state.settings.tf) return;
-  context3d.lineWidth = 1.4;
-  for (const frame of state.tf.keys()) {
-    const pose = frameTransform(frame);
-    if (!pose) continue;
-    const z = 0.04;
-    const origin = project3d(pose.x, pose.y, z);
-    if (!origin) continue;
-    const cos = Math.cos(pose.yaw);
-    const sin = Math.sin(pose.yaw);
-    const xEnd = project3d(pose.x + cos * 0.12, pose.y + sin * 0.12, z);
-    const yEnd = project3d(pose.x - sin * 0.12, pose.y + cos * 0.12, z);
-    if (xEnd) {
-      context3d.strokeStyle = 'rgba(255, 90, 90, 0.9)';
-      context3d.beginPath(); context3d.moveTo(origin.x, origin.y); context3d.lineTo(xEnd.x, xEnd.y); context3d.stroke();
-    }
-    if (yEnd) {
-      context3d.strokeStyle = 'rgba(90, 235, 120, 0.9)';
-      context3d.beginPath(); context3d.moveTo(origin.x, origin.y); context3d.lineTo(yEnd.x, yEnd.y); context3d.stroke();
-    }
-    if (frame === 'map' || frame === 'odom') {
-      context3d.fillStyle = 'rgba(190, 200, 215, 0.9)';
-      context3d.font = '11px system-ui';
-      context3d.fillText(frame, origin.x + 4, origin.y - 4);
-    }
-  }
-}
-
-function draw3dOdometry() {
-  const sources = [
-    ['odom', 'odom', '#ff5fd2', 'odom'],
-    ['odometry/filtered', 'filtered', '#50dcff', 'filtered'],
-  ];
-  for (const [topicName, key, color, label] of sources) {
-    if (!state.settings[key]) continue;
-    const message = topic(topicName);
-    if (!message) continue;
-    const frame = frameTransform(message.header.frame);
-    if (!frame) continue;
-    const point = transformPoint(frame, message.pose.position.x, message.pose.position.y);
-    const yaw = frame.yaw + yawOf(message.pose.orientation);
-    const z = 0.05;
-    const origin = project3d(point.x, point.y, z);
-    const tip = project3d(point.x + Math.cos(yaw) * 0.35, point.y + Math.sin(yaw) * 0.35, z);
-    if (!origin || !tip) continue;
-    context3d.strokeStyle = color;
-    context3d.lineWidth = 2;
-    context3d.beginPath(); context3d.moveTo(origin.x, origin.y); context3d.lineTo(tip.x, tip.y); context3d.stroke();
-    const angle = Math.atan2(tip.y - origin.y, tip.x - origin.x);
-    context3d.beginPath();
-    context3d.moveTo(tip.x, tip.y);
-    context3d.lineTo(tip.x - Math.cos(angle - 0.4) * 7, tip.y - Math.sin(angle - 0.4) * 7);
-    context3d.lineTo(tip.x - Math.cos(angle + 0.4) * 7, tip.y - Math.sin(angle + 0.4) * 7);
-    context3d.closePath();
-    context3d.fillStyle = color;
-    context3d.fill();
-    context3d.font = '11px system-ui';
-    context3d.fillStyle = color;
-    context3d.fillText(label, tip.x + 6, tip.y - 4);
-  }
-}
-
-// 맵 셀을 파티클(점)로 그리기 위한 캐시. (Qt Viz draw_map과 같은 스타일)
-function mapPointCache(grid) {
-  if (grid._points) return grid._points;
-  const stride = Math.max(1, Math.floor(Math.sqrt((grid.width * grid.height) / 20000)));
-  const xs = [];
-  const ys = [];
-  const cls = [];
-  for (let y = 0; y < grid.height; y += stride) {
-    for (let x = 0; x < grid.width; x += stride) {
-      const value = grid.data[y * grid.width + x];
-      xs.push((x + 0.5) * grid.resolution);
-      ys.push((y + 0.5) * grid.resolution);
-      cls.push(value < 0 ? 0 : value >= 50 ? 2 : 1);  // unknown / free / occupied
-    }
-  }
-  grid._points = { xs: Float32Array.from(xs), ys: Float32Array.from(ys), cls: Uint8Array.from(cls) };
-  return grid._points;
-}
-
-// 3D 맵: 모르는 곳=어두운 회색, 빈 곳=밝은 회색, 벽=흰색 점 (Qt Viz와 동일)
-function draw3dMapPoints() {
-  const grid = topic('map');
-  if (!grid || !grid.width || !grid.height) return;
-  const frame = frameTransform(grid.header.frame);
-  if (!frame) return;
-  const points = mapPointCache(grid);
-  const c0 = Math.cos(frame.yaw);
-  const s0 = Math.sin(frame.yaw);
-  const gx = frame.x + c0 * grid.origin.position.x - s0 * grid.origin.position.y;
-  const gy = frame.y + s0 * grid.origin.position.x + c0 * grid.origin.position.y;
-  const yaw = frame.yaw + yawOf(grid.origin.orientation);
-  const cy = Math.cos(yaw);
-  const sy = Math.sin(yaw);
-  const width = canvas3d.clientWidth;
-  const height = canvas3d.clientHeight;
-  if (width < 2 || height < 2) return;
-  const cyw = Math.cos(camera3d.yaw);
-  const syw = Math.sin(camera3d.yaw);
-  const cyp = Math.cos(camera3d.pitch);
-  const syp = Math.sin(camera3d.pitch);
-  const scaleBase = Math.min(width, height) * 0.95;
-  const z = 0.012;
-  const paths = [new Path2D(), new Path2D(), new Path2D()];
-  const xs = points.xs;
-  const ys = points.ys;
-  const cls = points.cls;
-  for (let i = 0; i < xs.length; ++i) {
-    const wx = xs[i];
-    const wy = ys[i];
-    const x = gx + cy * wx - sy * wy;
-    const y = gy + sy * wx + cy * wy;
-    const dx = x - camera3d.tx;
-    const dy = y - camera3d.ty;
-    const rx = cyw * dx + syw * dy;
-    const ry = -syw * dx + cyw * dy;
-    const depth = ry * syp - z * cyp + camera3d.distance;
-    if (depth <= 0.08) continue;
-    const scale = scaleBase / depth;
-    const px = width * 0.5 + rx * scale;
-    const py = height * 0.56 - (ry * cyp + z * syp) * scale;
-    const size = Math.max(1, Math.min(3, 60 / depth));
-    paths[cls[i]].rect(px - size * 0.5, py - size * 0.5, size, size);
-  }
-  const colors = ['rgba(75, 78, 88, 0.67)', 'rgba(185, 190, 200, 0.75)', 'rgba(248, 249, 252, 0.96)'];
-  for (let i = 0; i < 3; ++i) {
-    context3d.fillStyle = colors[i];
-    context3d.fill(paths[i]);
-  }
-}
-
 // 3D 바닥에 occupancy grid/costmap을 그린다. 타일을 두 개의 삼각형으로
 // 나눠 각 삼각형에 정확한 affine 변환을 적용한다. 기존에는 타일 하나를
 // 평행사변형으로 근사해서 회전 시 타일이 벌어지거나 사라졌다.
@@ -3066,8 +2213,8 @@ function draw3dTriangleTile(image, sx, sy, sw, sh, source, dest, ratio) {
   context3d.restore();
 }
 
-function draw3dOccupancyGrid(name, builder, alpha) {
-  const grid = topic(name);
+function draw3dOccupancyGrid(message, builder, alpha) {
+  const grid = typeof message === 'string' ? topic(message) : message;
   if (!grid || !grid.width || !grid.height || !grid.resolution) return;
   const frame = frameTransform(grid.header.frame);
   if (!frame) return;
@@ -3123,56 +2270,6 @@ function draw3dOccupancyGrid(name, builder, alpha) {
   context3d.restore();
 }
 
-function draw3dGraspTarget() {
-  const path = topic('sim_graspable');
-  if (!path || !path.poses || path.poses.length === 0) return;
-  const pose = path.poses[0].pose;
-  if (!pose || !pose.position) return;
-  const frame = frameTransform(path.header.frame);
-  if (!frame) return;
-  const c = Math.cos(frame.yaw);
-  const s = Math.sin(frame.yaw);
-  const wx = frame.x + c * pose.position.x - s * pose.position.y;
-  const wy = frame.y + s * pose.position.x + c * pose.position.y;
-  const wz = pose.position.z;
-  const center = project3d(wx, wy, Math.max(0.008, wz));
-  if (!center) return;
-  const ring = [];
-  const r = 0.028;
-  for (let i = 0; i <= 24; ++i) {
-    const a = (i / 24) * Math.PI * 2;
-    const p = project3d(wx + Math.cos(a) * r, wy + Math.sin(a) * r,
-                        Math.max(0.008, wz));
-    if (!p) return;
-    ring.push(p);
-  }
-  context3d.beginPath();
-  context3d.moveTo(ring[0].x, ring[0].y);
-  for (const p of ring.slice(1)) context3d.lineTo(p.x, p.y);
-  context3d.closePath();
-  context3d.fillStyle = 'rgba(255, 220, 90, 0.18)';
-  context3d.fill();
-  context3d.strokeStyle = 'rgba(255, 220, 90, 0.95)';
-  context3d.lineWidth = 2;
-  context3d.stroke();
-  const base = project3d(wx, wy, 0.008);
-  if (base) {
-    context3d.strokeStyle = 'rgba(255, 220, 90, 0.55)';
-    context3d.lineWidth = 1;
-    context3d.beginPath();
-    context3d.moveTo(base.x, base.y);
-    context3d.lineTo(center.x, center.y);
-    context3d.stroke();
-  }
-  context3d.fillStyle = '#ffe178';
-  context3d.beginPath();
-  context3d.arc(center.x, center.y, 3, 0, Math.PI * 2);
-  context3d.fill();
-  context3d.fillStyle = '#ffe178';
-  context3d.font = '11px system-ui';
-  context3d.fillText('grasp', center.x + 6, center.y - 6);
-}
-
 function draw3d() {
   const width = canvas3d.clientWidth;
   const height = canvas3d.clientHeight;
@@ -3191,30 +2288,20 @@ function draw3dScene(width, height) {
     }
   }
   draw3dGrid();
-  // 2D와 동일하게 SLAM이 idle이면 래치된 옛 지도를 그리지 않는다.
-  {
-    const slam = state.latest.get('slam_status');
-    const slamMode = slam && typeof slam.data === 'string' ? slam.data : '';
-    const showMap = slamMode === 'mapping' || slamMode === 'localization';
-    if (state.settings.map && showMap) draw3dMapPoints();
-  }
-  if (state.settings.global_costmap) draw3dOccupancyGrid('global_costmap/costmap', costmapCanvas, 0.6);
-  if (state.settings.local_costmap) draw3dOccupancyGrid('local_costmap/costmap', costmapCanvas, 0.7);
-  draw3dGraspTarget();
-  draw3dAxes();
-  draw3dTfAxes();
-  draw3dLinkAxes();
-  draw3dOdometry();
-  draw3dScan();
-  draw3dRobot();
-  draw3dJointAxes();
-  draw3dArm();
-  draw3dWaypoints();
-  for (const overlay of overlays) {
+  // 표시 (플러그인): order3d (없으면 order) 순서로
+  const info = { project3d, camera: camera3d, width, height };
+  for (const overlay of sortedOverlays('order3d')) {
     if (overlay.key && !state.settings[overlay.key]) continue;
-    try { overlay.draw3d?.(context3d, { project3d }); } catch (error) { console.error('overlay3d', error); }
+    try { overlay.draw3d?.(context3d, info); } catch (error) { console.error('overlay3d', error); }
   }
-  draw3dGoal();
+}
+
+// 그리는 순서: 작은 order 먼저 (지도 10 · costmap 20 · 경로 30 · scan 40 · TF 45 · … · 로봇 80). 같으면 더한 순서
+function sortedOverlays(field) {
+  const rank = (overlay) => overlay[field] ?? overlay.order ?? 60;
+  return overlays.map((overlay, index) => ({ overlay, index }))
+    .sort((a, b) => rank(a.overlay) - rank(b.overlay) || a.index - b.index)
+    .map((item) => item.overlay);
 }
 
 let drag3d = false;
@@ -3360,36 +2447,11 @@ function render() {
     }
   }
   drawGrid();
-  // SLAM이 idle이면 지도 토픽의 옛(래치) 프레임이 남아 있을 수 있으므로 그리지 않는다.
-  const slam = state.latest.get('slam_status');
-  const slamMode = slam && typeof slam.data === 'string' ? slam.data : '';
-  const showMap = slamMode === 'mapping' || slamMode === 'localization';
-  // 지도를 먼저 깔고 그 위에 costmap을 그린다. (순서가 반대면 불투명한 지도가 costmap을 가린다)
-  if (state.settings.map && showMap) drawGridMessage('map', mapCanvas, 1.0);
-  if (state.settings.global_costmap) drawGridMessage('global_costmap/costmap', costmapCanvas, 0.55);
-  if (state.settings.local_costmap) drawGridMessage('local_costmap/costmap', costmapCanvas, 0.6);
-  if (state.settings.path) drawPath(topic('plan'), PLAN_COLOR, 3, true);  // 밝은 지도 위에서도 보이게 (파랑은 지도·셀 선과 묻혔다)
-  if (state.settings.local_plan) drawPath(topic('local_plan'), '#54d18c', 1.5);
-  drawScan();
-  drawTfAxes();
-  drawTrail();
-  drawOdometry();
-  drawGoal();
-  drawWaypoints2d();
-  for (const overlay of overlays) {
+  // 표시 (플러그인): order 순서로 — 지도를 먼저 깔고 costmap · 경로 · 로봇을 위에 (반대면 불투명한 지도가 가린다)
+  const info = { worldToScreen, screenToWorld, scale: view.scale, view, width, height };
+  for (const overlay of sortedOverlays('order')) {
     if (overlay.key && !state.settings[overlay.key]) continue;
-    try { overlay.draw2d?.(context, { worldToScreen, screenToWorld, scale: view.scale }); } catch (error) { console.error('overlay', error); }
-  }
-  drawRobotModel2d();
-  drawRobot();
-  {
-    const slam = state.latest.get('slam_status');
-    const mode = slam && typeof slam.data === 'string' ? slam.data : '';
-    if (mode === 'localization' && !lookup('map', 'odom')) {
-      context.fillStyle = 'rgba(255, 179, 107, 0.95)';
-      context.font = '13px system-ui';
-      context.fillText('위치 잡는 중… 2D Pose로 즉시 지정할 수 있습니다', 14, 24);
-    }
+    try { overlay.draw2d?.(context, info); } catch (error) { console.error('overlay', error); }
   }
   } catch (error) {
     console.error('render', error);
@@ -3432,11 +2494,6 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   const key = event.key.toLowerCase();
-  if (key === 'backspace' && state.multiGoal && state.waypoints.length > 0) {
-    event.preventDefault();
-    state.waypoints.pop();
-    return;
-  }
   if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
     event.preventDefault();
     keys.add(key);
@@ -3523,6 +2580,9 @@ async function loadPlugins() {
     tab.addEventListener('click', () => activate(item));
   }
 
+  // 패널이 하나도 없으면 오른쪽 칸을 접는다 (지도 · 3D 가 그 자리까지 쓴다)
+  document.body.classList.toggle('no-plugins', views.length === 0);
+  window.dispatchEvent(new Event('resize'));
   if (views.length > 0) {
     const requestedTab = urlParams.get('tab');
     activate(views.find((item) => item.tab.dataset.tab === requestedTab) || views[0]);

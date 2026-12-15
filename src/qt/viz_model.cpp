@@ -5,7 +5,7 @@
 
 #include "srf_engine/msgs/rcl_interfaces.hpp"
 #include "srf_engine/parameter_rpc.hpp"
-#include "srf_engine/control/controller_manager.hpp"
+#include "srf_engine/control/controller_manager_node.hpp"
 
 namespace srf_viz::qt {
 

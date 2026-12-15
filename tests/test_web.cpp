@@ -59,7 +59,7 @@ class ProbePlugin final : public VizWebPlugin {
 int main() {
   // 레지스트리: 추가 순서, 같은 id는 자리 그대로 바꾼다, JS 전용 add(name, title, module).
   VizWebPluginRegistry registry;
-  register_core_web_plugins(registry, {"diagnostics", "teleop"});
+  register_web_plugins(registry, {"diagnostics", "teleop"});
   registry.add("teleop", "Drive", "/plugins/drive.js");
   auto probe = std::make_shared<Probe>();
   registry.add("probe", [probe] { return std::make_unique<ProbePlugin>(probe); });

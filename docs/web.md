@@ -21,7 +21,7 @@ If you need desktop performance or MoveIt-style panels, use the [Qt viewer](../R
 flowchart LR
   subgraph BROWSER["Browser (one or more)"]
     APP["app.js<br/>Map · 3D · Displays · Topics"]
-    PLG["plugins/*.js<br/>teleop · diagnostics · markers<br/>scheduler (+ library / project panels)"]
+    PLG["plugins/*.js<br/>teleop · diagnostics<br/>(+ library / project panels)"]
     PLG -- "host API" --> APP
   end
   subgraph GW["srf_viz_web (gateway)"]
@@ -62,16 +62,16 @@ Unknown arguments are an error. Unlike the `srf` command, it does not read the `
 | Area | Contents |
 |---|---|
 | Top bar | WebSocket and robot connection status, `Fit` (fit map), follow robot, cursor coordinates |
-| Left: Displays | Grid, Map, Global/Local costmap, Laser scan, Plan, Local plan, Robot model, URDF visual/collision, TF axes, Odom, Odometry filtered (+ entries added by plugins, e.g. Map zones / Map markers) |
+| Left: Displays | Grid (core) + what the display plugins add: Map (srf-map), Global/Local costmap · Plan · Local plan (srf-nav), Robot model · URDF visual/collision · TF axes · Axes · Joint axes (srf-tf), Odom · Odometry filtered · Robot trail (srf-localization), Laser scan (lds03-srf), Map zones / markers (srf-map) … With no plugin only the grid is drawn |
 | Left: Topics | Topics the gateway knows, with kind, source (core / plugin name), live Hz and a subscribe toggle. Click a name for details (image below) |
-| Center | `Map` (2D) / `3D` tabs (plugins can add tabs) |
+| Center | `2D` / `3D` tabs (plugins can add tabs) |
 | Right | Plugin tabs |
 
 | Input | 2D map | 3D |
 |---|---|---|
 | Drag | Pan | Left: rotate, right/Shift: pan |
 | Wheel | Zoom | Zoom |
-| Click | 2D goal (when a mode is selected in Navigation) | — |
+| Click | Goes to the plugin map tool that is active (srf-nav: goal, 2D Pose, waypoints when a mode is selected in Navigation) | — |
 | `W/A/S/D` | Drive (`cmd_vel_teleop`) | 〃 |
 
 The current tab, Displays and follow state are kept in the URL (`?view=map&tab=navigation&displays=grid,map,…&follow=1`), so they survive a reload.
@@ -81,13 +81,14 @@ The current tab, Displays and follow state are kept in the URL (`?view=map&tab=n
 | id | Tab | What it does | Topics / RPC used |
 |---|---|---|---|
 | `teleop` | Teleop | Direction buttons and STOP, speed sliders (0.05–0.30 m/s, 0.3–1.8 rad/s). Same speed as keyboard WASD | publishes `cmd_vel_teleop` |
-| `diagnostics` | Diagnostics | Merges `DiagnosticArray` into the latest value per `status.name`, shown as OK/WARN/ERROR/STALE | `diagnostics` |
+| `diagnostics` | Diagnostics | Overall state and the grouped statuses of `diagnostic_aggregator`, or `diagnostics` gathered per name when none runs; entries open to their values ([plugins/diagnostics](../plugins/diagnostics)) | `diagnostics`, `diagnostics_agg`, `diagnostics_toplevel_state` |
 | `resources` | Resources | Machine status and the web terminal — moved to [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent)'s `viz/web` (`srf_system_agent::viz::register_web_plugins(registry, {"resources"})`, target `srf_system_agent::viz_web`); it adds the `system/*` RPCs and the `system/terminal/out` topic | |
-| `markers` | `지도 마커 · 구역` (Map markers · zones) | Place, draw, edit and save named 3D poses (markers) and zones (polygon prisms, boxes, spheres; `keepout`/`speed`/`info`), shown in 2D and 3D | `map_markers` / `markers/upsert`·`remove`·`save` |
-| `scheduler` | `스케줄` (Schedule) | Send action goals at set times, like crontab: task list, running instances, history; add, enable/disable, run now, cancel, delete | `scheduler/status` / `scheduler/call` |
+| `markers` | `지도 마커 · 구역` (Map markers · zones) | Place, draw, edit and save markers and zones — moved to [srf-map](https://github.com/dooboostore-robotics/srf-map)'s `viz/web` (`srf_map::viz::register_web_plugins(registry, {"markers"})`, target `srf_map::viz_web`); it adds the `markers/upsert`·`remove`·`save` RPCs | |
+| `scheduler` | `스케줄` (Schedule) | Action goals at set times, like crontab — moved to [srf-scheduler](https://github.com/dooboostore-robotics/srf-scheduler)'s `viz/web` (`srf_scheduler::viz::register_web_plugins(registry, {"scheduler"})`, target `srf_scheduler::viz_web`); it adds the `scheduler/call` RPC and the `scheduler/status` topic | |
 
-- The navigation and map panels (`slam`, `navigation`, `mapeditor`) and their RPCs (`nav/*`, `map/*`) are web plugins of [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins): a project gateway adds them with `srf_nav::viz::register_web_plugins(registry, {"slam", "navigation"})`. The core viewer's click-to-go and cancel (`app.js`) call `nav/*` and work once `navigation` is registered.
-- `srf_viz_web` enables `teleop, diagnostics, markers`. **It does not enable `scheduler`** — the gateway main of a project that has a scheduler node enables it with `register_core_web_plugins(registry, {..., "scheduler"})`.
+- The navigation and map panels (`slam`, `navigation`, `mapeditor`) and their RPCs (`nav/*`, `map/*`) are web plugins of [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins): a project gateway adds them with `srf_nav::viz::register_web_plugins(registry, {"slam", "navigation"})`. `navigation` also draws the costmaps, plan, goal and waypoints and owns map clicks (goal, 2D Pose, waypoints).
+- The core draws only the grid. The other map layers are display plugins of the libraries that own the data (no panel, so no tab): `map` — [srf-map](https://github.com/dooboostore-robotics/srf-map) (`srf_map::viz::register_web_plugins(registry, {"map"})`), `tf` — [srf-tf](https://github.com/dooboostore-robotics/srf-tf) (TF axes, URDF robot model), `odometry` — [srf-localization](https://github.com/dooboostore-robotics/srf-localization) (odom, filtered, trail), and the laser scan in lds03-srf's `lds03` panel.
+- `srf_viz_web` enables `teleop, diagnostics`; a project gateway adds `map` / `markers`, `tf`, `odometry`, `scheduler` … from the libraries.
 - If a plugin creates no panels, its tab disappears.
 
 Markers and zones placed for real (a project with a map_marker node):
@@ -112,7 +113,9 @@ A single WebSocket (`/ws`) carries both **binary** and **text** frames.
 
 On startup the gateway subscribes to a default list and forwards it to browsers:
 
-`tf`, `tf_static`, `robot_description`, `map`, `map_markers`, `scheduler/status`, `global_costmap/costmap`, `local_costmap/costmap`, `plan`, `local_plan`, `scan`, `imu`, `odom`, `odometry/filtered`, `joint_states`, `diagnostics`, `rosout`, `map_list`, `map_name`, `map_status`, `slam_status`, `goal_status`, `collision_status`
+`tf`, `tf_static`, `robot_description`, `joint_states` (the core TF buffer and URDF helpers, shared by panels), `diagnostics`, `rosout`
+
+- Each plugin adds the topics it reads in `configure()` with `host.add_topic` (source = plugin name): `map` and `map_markers` (srf-map), costmaps · `plan` · `local_plan` · `goal_status` · `slam_status` and the `map_*` / `collision_status` strings (srf-nav), `odom` · `odometry/filtered` (srf-localization), `scan` (lds03-srf), `imu` (opencr-srf).
 
 - A project main adds `{name, kind, QoS}` to `VizWebOptions::forward_topics` (same name overrides; source `project`).
 - Browser plugins can also add topics at runtime via the RPC `topic/register` (source = plugin name).
@@ -125,7 +128,7 @@ Low-rate commands (maps, parameters, actions) go as JSON RPC in text frames. A g
 
 ```jsonc
 // request (browser → gateway)
-{"id": 7, "method": "scheduler/call", "params": {"method": "list", "params": {}}}
+{"id": 7, "method": "params/get", "params": {"node": "planner_server", "names": ["expected_planner_frequency"]}}
 // response
 {"id": 7, "ok": true,  "result": { ... }}
 {"id": 7, "ok": false, "error": "unknown method: foo"}
@@ -138,10 +141,6 @@ Low-rate commands (maps, parameters, actions) go as JSON RPC in text frames. A g
 | `topic/list` | — | gateway topic list (`name, kind, source, subscribed, qos`) |
 | `topic/register` | `name, kind, qos(default/sensor/latched/command), source, subscribe` | add a topic to forward to browsers |
 | `topic/subscribe`, `topic/unsubscribe` | `name` | toggle subscription |
-| `scheduler/call` | `method: add/update/remove/list/history/run/cancel`, `params: {...}` | service `scheduler/<method>` (String JSON ↔ String JSON) |
-| `markers/upsert` | `markers: [...]`, `zones: [...]` (same JSON shape as the `map_markers` topic) | `map_marker/upsert` |
-| `markers/remove` | `names: [...]` | `map_marker/remove` |
-| `markers/save` | `path` (empty = `markers.yaml` of the current map) | `map_marker/save` |
 | `params/get` | `node, names: [...]` | `<node>/get_parameters` |
 | `params/set` | `node, parameters: {name: value}` (reads the current type first to preserve int/double) | `<node>/set_parameters` |
 | `controller/switch` | `start: [...], stop: [...], strictness` | `controller_manager/switch_controller` |
@@ -218,9 +217,10 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 |---|---|
 | `addPanel(title)` → `HTMLElement` | Create a collapsible panel in this plugin's tab and return its body element |
 | `addRow(parent, label, value?)` → value element | One label-value row |
-| `addView({id, title})` → `{tab, panel, activate()}` | New view tab in the center (next to Map / 3D) |
-| `addOverlay({key, label, visible, draw2d(ctx, {worldToScreen, screenToWorld, scale}), draw3d(ctx, {project3d})})` → dispose function | Draw over the 2D and 3D map |
+| `addView({id, title})` → `{tab, panel, activate()}` | New view tab in the center (next to 2D / 3D) |
+| `addOverlay({key, label, color, visible, tool, order, order3d, bounds(), draw2d(ctx, {worldToScreen, screenToWorld, scale, view, width, height}), draw3d(ctx, {project3d, camera, width, height})})` → dispose function | Draw over the 2D and 3D map. `key` adds a Displays toggle (`tool`: a button above the map too); a key with no draw is a plain toggle others read via `settings`. Smaller `order` draws first (map 10, costmaps 20, plan 30, scan 40, TF 45, odom 46, goal 50, default 60, robot 80). `bounds()` → `{minX, minY, maxX, maxY}` is what `Fit` fits |
 | `captureMapClick(cb)` | Receive left clicks on the 2D map as `cb({x, y}, event)`; `null` releases |
+| `addMapTool({active(), down(world, e), move(world, e), up(world, e), cancel()})` → dispose function | Press-drag-release on the 2D map while `active()` is true (srf-nav goal / 2D Pose / waypoints) |
 | `onTopic(name, cb, {kind, qos}?)` → dispose function | Receive a topic. Called once immediately if a last value exists |
 | `latest(name)` | Last value of a topic |
 | `registerTopic({name, kind, qos, source, subscribe})`, `subscribeTopic(name)`, `unsubscribeTopic(name)`, `refreshTopics()` | Manage gateway topics |
@@ -229,12 +229,11 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 | `getParameters(node, names)`, `setParameters(node, params)` | `params/get` · `params/set` |
 | `sendTwist(topic, linear, angular)`, `sendJointState(topic, names, positions)` | Publish from the browser |
 | `setTeleopSpeed(linear, angular)` | Speed shared by keyboard and Teleop (0.03–0.30, 0.2–1.8) |
-| `setGoalMode('move'\|'preview')`, `setGoalArmed(bool)`, `setPoseArmed(bool)`, `setMultiGoal(bool)` | Map-click goal modes |
-| `onGoalSent(cb)`, `onPoseSent(cb)` | When a goal or initial pose is sent |
-| `waypointCount()`, `clearWaypoints()`, `sendWaypoints(preview)`, `cancelNavigation()` | Waypoints |
-| `robotPose()`, `lookup(target, source)` | Pose computed from TF `{x, y, yaw}` |
-| `urdfPrimitives(filter)`, `urdfBoxes(filter)`, `urdfLinkFrames()`, `armPoints()`, `isArmLink(name)` | URDF information |
-| `fitMap()`, `toast(text)`, `settings` | Fit view, notification, Displays settings object |
+| `sendBinary(topic, kind, payload)`, `Writer` | Publish a binary message (`Writer` builds the payload; kind = `net_protocol` Kind) |
+| `robotPose()`, `lookup(target, source)`, `frameTransform(frame)`, `transformPoint(t, x, y)`, `yawOf(q)`, `tfFrames()` | Poses from the TF buffer `{x, y, yaw}` (`frameTransform`: frame → map, or odom) |
+| `urdfPrimitives(filter, visual)`, `urdfMeshItems(filter, visual)`, `urdfBoxes(filter)`, `urdfLinkFrames()`, `urdfJointAxes()`, `armPoints()`, `isArmLink(name)`, `mat4Apply(m, p)` | URDF information |
+| `draw.arrow2d`, `draw.grid2d(msgOrTopic, builder, alpha)`, `draw.grid3d`, `draw.box3d`, `draw.primitive3d`, `draw.mesh3d` | Drawing helpers for `draw2d` / `draw3d` |
+| `fitMap()`, `toast(text)`, `settings` | Fit the view to the displays' `bounds()`, notification, Displays settings object |
 | `setArmTorque(on)`, `stopArm()`, `resetArm(target)`, `beep(freq, dur)` | Arm and buzzer RPCs (`arm/*`, `buzzer` — work only in projects that register those RPCs) |
 
 `util.js` provides `element`, `row`, `button`, `buttonRow`, `input`, `select`, `setLevel` and `parseFields` for building panels quickly.
@@ -259,7 +258,8 @@ int main(int argc, char** argv) {
 
   srf_viz::web::VizWebPluginRegistry registry;
   srf_nav::viz::register_web_plugins(registry, {"slam", "navigation"});   // srf-nav (link srf_nav::viz_web)
-  srf_viz::web::register_core_web_plugins(registry, {"teleop", "markers", "scheduler"});
+  srf_viz::web::register_web_plugins(registry, {"teleop", "diagnostics"});
+  srf_map::viz::register_web_plugins(registry, {"markers"});              // srf-map (link srf_map::viz_web)
   registry.add("battery", "Battery", "/plugins/battery.js");
 
   srf_engine::net::PeerNetworkOptions network;
@@ -301,7 +301,7 @@ target_link_libraries(my_viz_web PRIVATE srf_viz::web)
 
 ## Source locations
 
-- [`apps/web/main.cpp`](../apps/web/main.cpp) — `srf_viz_web`
+- [`src/web/main.cpp`](../src/web/main.cpp) — `srf_viz_web`
 - [`include/srf_viz/web/`](../include/srf_viz/web/) — `viz_web.hpp` (VizWeb, VizWebOptions), `viz_web_cli.hpp`, `viz_web_plugins.hpp`, `context_link.hpp`, `web_rpc.hpp`, `http_server.hpp`, `websocket.hpp`
 - [`src/web/`](../src/web/) — implementation (`viz_web.cpp` default topic list, `web_rpc.cpp` default RPCs, `http_server.cpp` caching and thinning)
 - [`www/`](../web/www/) — `index.html`, `app.js` (host API), `style.css`, `plugins/*.js`

@@ -94,7 +94,7 @@ set(SRF_BUILD_VIZ_TUI OFF)   # only what you use: web here
 FetchContent_Declare(srf_viz GIT_REPOSITORY https://github.com/dooboostore-robotics/srf-viz.git GIT_TAG main GIT_SHALLOW TRUE)
 FetchContent_MakeAvailable(srf_viz)
 
-add_executable(my_viewer main.cpp)              # e.g. a copy of apps/web/main.cpp
+add_executable(my_viewer main.cpp)              # e.g. a copy of src/web/main.cpp
 target_link_libraries(my_viewer PRIVATE srf_viz::web)
 ```
 
@@ -124,7 +124,7 @@ target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz:
 
 ## Qt viewer
 
-Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, plugin panels (`teleop`; `resources` from [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent), `slam` and `navigation` from [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins), `manipulator` from [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin)), remote mode.
+Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, plugin panels (`teleop`, `diagnostics`; `resources` from [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent), `slam` and `navigation` from [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins), `manipulator` from [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin)), remote mode.
 
 ```bash
 ./build/qt/srf_viz_app --server 127.0.0.1:9000     # attach to a robot; --plugins a,b,… · --tab 3d|map|moveit
@@ -151,13 +151,20 @@ Panels: [docs/qt-plugins.md](docs/qt-plugins.md).
 
 A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON RPC over WebSocket; every panel is a JS plugin (`www/plugins/*.js`) with a C++ side, `srf_viz::web::VizWebPlugin`, whose `configure()` adds the topics, RPCs and static folder the panel needs — the same shape as the Qt and terminal plugins. Details: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
 
+The core page draws only the grid; the map layers are display plugins of the libraries that own the data — `map` (srf-map), costmaps · plan · goal (srf-nav `navigation`), `tf` with the robot model (srf-tf), `odometry` (srf-localization), the laser scan (lds03-srf). `srf_viz_web` alone therefore shows an empty grid next to the robot; a project gateway registers the plugins it needs (see [recycling-ws/viz/web/main.cpp](https://github.com/dooboostore-robotics/srf-examples/blob/main/recycling-ws/viz/web/main.cpp)).
+
 ## Terminal viewer (works over SSH)
 
 ```bash
 ./build/tui/srf_viz_tui --robot 127.0.0.1:9000      # 1–9 tabs · arrows/mouse · q to quit
 ```
 
-Every tab is a plugin: `topics` (topic list → rate, size and content of the selected topic), `teleop` (drive with w/a/s/d), `log` (rosout, filter with d/i/w/e). It is drawn with [FTXUI](https://github.com/ArthurSonzogni/FTXUI); if FTXUI 6+ is not installed, it is fetched at build time. To write a plugin, see [docs/tui.md](docs/tui.md).
+Every tab is a plugin: `topics` (topic list → rate, size and content of the selected topic), `teleop` (drive with w/a/s/d), `log` (rosout, filter with d/i/w/e), `diagnostics` (overall state and every status; ↑↓ selects, the right side shows its values). It is drawn with [FTXUI](https://github.com/ArthurSonzogni/FTXUI); if FTXUI 6+ is not installed, it is fetched at build time. To write a plugin, see [docs/tui.md](docs/tui.md).
+
+
+### Diagnostics panel (Qt · terminal · web)
+
+All three viewers have a `diagnostics` panel. It shows `diagnostics_toplevel_state` (the overall level) and the statuses from `diagnostics_agg`, grouped, when a [diagnostic_aggregator](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/diagnostic_aggregator.md) runs; without one it gathers `diagnostics` itself, latest per name, and marks a status STALE after 15 s without an update. Opening an entry shows its values; for a node (`node/<name>`) that is what it publishes, subscribes, serves and calls, its actions and its parameter values. Everything for it is in [plugins/diagnostics/](plugins/diagnostics): `qt/`, `tui/`, `web/` (the C++ plugin and `www/plugins/diagnostics.js`) and the model the Qt and terminal panels share, `srf_viz::DiagnosticsView` (`diagnostics_view.hpp`, target `srf_viz::diagnostics`). Its sources go into the core plugin libraries, so `register_web_plugins` · `register_qt_plugins` · `register_tui_plugins` with `diagnostics` turns it on.
 
 ## Project plugins
 
@@ -185,8 +192,8 @@ The Qt viewer draws URDF meshes given as `package://<package>/<path>`. It looks 
 include/srf_viz/qt/     Qt viewer public headers (srf_viz::qt, srf_viz::qt_plugins)
 include/srf_viz/web/    web viewer gateway headers (srf_viz::web)
 include/srf_viz/tui/    terminal viewer headers (srf_viz::tui, srf_viz::tui_plugins)
-src/qt/  src/web/  src/tui/      implementation; built-in panels/tabs in src/qt/plugins/, src/tui/plugins/
-apps/qt/  apps/web/  apps/tui/   the stand-alone viewer executables (main.cpp)
+src/qt/  src/web/  src/tui/      implementation and the stand-alone viewer executables (main.cpp); built-in panels/tabs in src/qt/plugins/, src/tui/plugins/
+plugins/<name>/                 plugins with a panel in every viewer: qt/, tui/, web/ (+ shared model); now plugins/diagnostics/
 www/                    web viewer page: index.html, app.js (host API), style.css, plugins/*.js, vendor/
 tests/                  unit tests
 docs/                   qt-plugins.md · web.md · tui.md · images/

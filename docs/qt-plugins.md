@@ -13,7 +13,7 @@ Usage:
 
 ```cpp
 srf_viz::qt::VizPluginRegistry registry;
-srf_viz::qt::register_core_plugins(registry, {"teleop"});
+srf_viz::qt::register_qt_plugins(registry, {"teleop"});
 registry.add("my_plugin", [] { return std::make_unique<MyPlugin>(); });
 
 srf_viz::qt::VizOptions options;

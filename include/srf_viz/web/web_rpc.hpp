@@ -40,7 +40,8 @@ class WebRpc {
   std::unique_ptr<Impl> impl_;
 };
 
-// Core RPCs: scheduler, map markers, parameter services, controller switch, RL reload.
+// Core RPCs: parameter services, controller switch, RL reload (markers/* and scheduler/call come with the srf-map and
+// srf-scheduler web plugins).
 // Navigation (nav/*) and map (map/*) RPCs come from srf-nav's web plugins, system/* from srf-system-agent's.
 void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context);
 

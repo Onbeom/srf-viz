@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
   }
 
   srf_viz::tui::TuiPluginRegistry registry;
-  srf_viz::tui::register_core_tui_plugins(registry);
+  srf_viz::tui::register_tui_plugins(registry);
 
   srf_engine::net::PeerNetworkOptions network;
   network.name = "srf_viz_tui";

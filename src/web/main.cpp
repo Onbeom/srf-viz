@@ -19,10 +19,11 @@ int main(int argc, char** argv) {
     return 0;
   }
 
-  // Core web viewer plugins. Navigation / map panels come from srf-nav's viz/web; project gateways add their own.
+  // Core web viewer plugins. Navigation / map panels come from srf-nav's viz/web, map markers from srf-map's, the schedule
+  // from srf-scheduler's; project gateways add those and their own.
   srf_viz::web::VizWebPluginRegistry registry;
-  srf_viz::web::register_core_web_plugins(registry,
-                                            {"teleop", "diagnostics", "markers"});
+  srf_viz::web::register_web_plugins(registry,
+                                            {"teleop", "diagnostics"});
 
   srf_engine::net::PeerNetworkOptions network;
   network.name = "srf_viz_web";

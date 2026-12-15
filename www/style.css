@@ -512,6 +512,12 @@ aside {
 .diag .name { font-weight: 600; }
 .diag .msg { color: var(--muted); }
 .diag .kv { color: #6f8199; font-size: 11px; }
+.diag summary { cursor: pointer; }
+
+/* 플러그인 패널이 없으면 오른쪽 칸을 없앤다 (app.js loadPlugins) */
+body.no-plugins main { grid-template-columns: var(--left-width) minmax(0, 1fr) 0; }
+body.no-plugins #right, body.no-plugins #right-resizer { display: none; }
+.diag-summary { font-weight: 600; padding: 0 0 6px; }
 
 @media (max-width: 1250px) {
   main { grid-template-columns: var(--left-width) minmax(0, 1fr) var(--right-width); }

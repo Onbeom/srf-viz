@@ -57,7 +57,7 @@ As with `qt/`, the project owns its `main` and puts the core plugins plus its ow
 
 ```cpp
 srf_viz::tui::TuiPluginRegistry registry;
-srf_viz::tui::register_core_tui_plugins(registry);
+srf_viz::tui::register_tui_plugins(registry);
 registry.add("speed", [] { return std::make_unique<SpeedPlugin>(); });
 // ... srf_engine::App app(nullptr, network);
 return srf_viz::tui::VizTui(options, std::move(registry), app.context()).run();

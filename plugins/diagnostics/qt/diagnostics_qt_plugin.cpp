@@ -1,0 +1,144 @@
+#include "diagnostics_qt_plugin.hpp"
+
+#include <QBrush>
+#include <QColor>
+#include <QDockWidget>
+#include <QHeaderView>
+#include <QLabel>
+#include <QMainWindow>
+#include <QTimer>
+#include <QTreeWidget>
+#include <QTreeWidgetItem>
+#include <QVBoxLayout>
+#include <QWidget>
+
+#include "diagnostics_view.hpp"
+#include "srf_viz/qt/viz_model.hpp"
+
+namespace srf_viz::qt {
+
+namespace {
+
+QColor level_color(int level) {
+  switch (level) {
+    case 0:
+      return QColor("#3fbf7f");
+    case 1:
+      return QColor("#e0a030");
+    case 2:
+      return QColor("#e05252");
+    default:
+      return QColor("#8e9bb0");
+  }
+}
+
+// 펼침 상태를 기억하는 열쇠: 그룹 안이면 "그룹/이름"
+QString item_key(const QTreeWidgetItem* item) {
+  return item->parent() != nullptr ? item->parent()->text(0) + "/" + item->text(0) : item->text(0);
+}
+
+}  // namespace
+
+DiagnosticsPlugin::DiagnosticsPlugin() : VizPlugin({"diagnostics", "Diagnostics", "1.0", {"diagnostics"}}) {}
+
+DiagnosticsPlugin::~DiagnosticsPlugin() { shutdown(); }
+
+void DiagnosticsPlugin::initialize(VizHost& host) {
+  if (active_) {
+    return;
+  }
+  view_ = std::make_unique<DiagnosticsView>(host.model().node());
+
+  dock_ = new QDockWidget("Diagnostics", &host.window());
+  dock_->setObjectName("diagnosticsDock");
+  dock_->setAllowedAreas(Qt::LeftDockWidgetArea | Qt::RightDockWidgetArea | Qt::BottomDockWidgetArea);
+  dock_->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable |
+                     QDockWidget::DockWidgetClosable);
+  auto* panel = new QWidget(dock_);
+  auto* layout = new QVBoxLayout(panel);
+  layout->setContentsMargins(8, 8, 8, 8);
+  layout->setSpacing(6);
+  summary_ = new QLabel("진단: 대기", panel);
+  tree_ = new QTreeWidget(panel);
+  tree_->setColumnCount(3);
+  tree_->setHeaderLabels({"이름", "상태", "메시지"});
+  tree_->header()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+  tree_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+  tree_->setUniformRowHeights(true);
+  connect(tree_, &QTreeWidget::itemExpanded, this, [this](QTreeWidgetItem* item) { expanded_.insert(item_key(item)); });
+  connect(tree_, &QTreeWidget::itemCollapsed, this, [this](QTreeWidgetItem* item) { expanded_.remove(item_key(item)); });
+  layout->addWidget(summary_);
+  layout->addWidget(tree_, 1);
+  dock_->setWidget(panel);
+  host.add_dock(dock_, Qt::RightDockWidgetArea);
+
+  timer_ = new QTimer(this);
+  connect(timer_, &QTimer::timeout, this, &DiagnosticsPlugin::refresh);
+  timer_->start(1000);
+  active_ = true;
+  refresh();
+}
+
+void DiagnosticsPlugin::shutdown() {
+  if (!active_) {
+    return;
+  }
+  active_ = false;
+  if (timer_ != nullptr) {
+    timer_->stop();
+  }
+  view_.reset();
+}
+
+void DiagnosticsPlugin::refresh() {
+  if (!active_ || view_ == nullptr) {
+    return;
+  }
+  const DiagnosticsSnapshot snapshot = view_->snapshot();
+  const QString source = snapshot.aggregated ? "diagnostics_agg" : "diagnostics (직접 모음)";
+  if (snapshot.toplevel) {
+    summary_->setText(QString("전체: <b>%1</b> · %2")
+                          .arg(diagnostic_level_name(snapshot.toplevel->level), source));
+    summary_->setStyleSheet(QString("color: %1;").arg(level_color(snapshot.toplevel->level).name()));
+  } else {
+    summary_->setText(QString("전체 상태 없음 (diagnostic_aggregator 가 없다) · %1").arg(source));
+    summary_->setStyleSheet("color: #8e9bb0;");
+  }
+
+  tree_->setUpdatesEnabled(false);
+  tree_->clear();
+  QTreeWidgetItem* group = nullptr;
+  for (const auto& row : snapshot.rows) {
+    QTreeWidgetItem* item = nullptr;
+    if (row.depth > 0 && group != nullptr) {
+      item = new QTreeWidgetItem(group);
+    } else {
+      item = new QTreeWidgetItem(tree_);
+      group = item;
+    }
+    item->setText(0, QString::fromStdString(row.name));
+    item->setText(1, diagnostic_level_name(row.level));
+    item->setText(2, QString::fromStdString(row.message));
+    item->setForeground(1, QBrush(level_color(row.level)));
+    if (!row.hardware_id.empty()) {
+      item->setToolTip(0, QString("hardware_id: %1").arg(QString::fromStdString(row.hardware_id)));
+    }
+    for (const auto& value : row.values) {
+      auto* child = new QTreeWidgetItem(item);
+      child->setText(0, QString::fromStdString(value.key));
+      child->setText(2, QString::fromStdString(value.value));
+      child->setForeground(0, QBrush(QColor("#8e9bb0")));
+    }
+  }
+  // 그룹은 기본으로 펼치고, 사용자가 펼친 항목은 다시 펼친다
+  for (int i = 0; i < tree_->topLevelItemCount(); ++i) {
+    QTreeWidgetItem* top = tree_->topLevelItem(i);
+    if (snapshot.aggregated || expanded_.contains(item_key(top))) top->setExpanded(true);
+    for (int j = 0; j < top->childCount(); ++j) {
+      if (expanded_.contains(item_key(top->child(j)))) top->child(j)->setExpanded(true);
+    }
+  }
+  tree_->setUpdatesEnabled(true);
+}
+
+}  // namespace srf_viz::qt

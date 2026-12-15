@@ -7,8 +7,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `diagnostics` panel for the Qt, terminal and web viewers: overall state (`diagnostics_toplevel_state`) and the grouped statuses of `diagnostics_agg`, or `diagnostics` gathered per name (STALE after 15 s) when no aggregator runs; entries open to their values (a node's publishers, subscribers, services, clients, actions and parameters). All of it lives in `plugins/diagnostics/` (`qt/`, `tui/`, `web/`, shared model `srf_viz::DiagnosticsView`, target `srf_viz::diagnostics`). The web plugin forwards `diagnostics_agg` and `diagnostics_toplevel_state` and no longer merges queued `diagnostics` frames (each node sends its own).
+
 ### Changed
 
+- Renamed the registration functions to match the libraries' (`<lib>::viz::register_web_plugins` …): `srf_viz::web::register_core_web_plugins` → `register_web_plugins`, `srf_viz::qt::register_core_plugins` → `register_qt_plugins`, `srf_viz::tui::register_core_tui_plugins` → `register_tui_plugins`.
+- The web viewer core keeps only the canvas, camera, grid, TF buffer and URDF helpers. Its map layers moved to the libraries that own the data, as display plugins: `map` (srf-map), costmaps · plan · goal · waypoints and the goal / 2D Pose / waypoint map tool (srf-nav `navigation`), `tf` (srf-tf: TF axes, robot model), `odometry` (srf-localization: odom, filtered, trail), laser scan (lds03-srf). The default relay list keeps tf, tf_static, robot_description, joint_states, diagnostics, rosout; each plugin relays its own topics. Host API: overlays take `order` / `order3d` / `bounds()`, new `addMapTool`, `sendBinary`, `Writer`, `frameTransform`, `transformPoint`, `yawOf`, `tfFrames`, `draw.*`; the nav calls (`setGoalArmed`, `sendWaypoints`, `cancelNavigation` …) are gone (srf-nav keeps them). The `Map` view is now `2D`.
+- The `markers` and `scheduler` web panels (JS, `markers/*` and `scheduler/call` RPCs, the `scheduler/status` topic) moved to srf-map's and srf-scheduler's `viz/web`; `register_web_plugins` no longer knows them and `srf_viz_web` enables `teleop, diagnostics`.
+- The viewer executables' `main.cpp` moved from `apps/{qt,web,tui}/` to `src/{qt,web,tui}/`.
 - Headers, namespaces and CMake targets renamed under `srf_viz`: Qt `srf_viz/qt/...`, `srf_viz::qt`, targets `srf_viz::qt` and `srf_viz::qt_plugins`; web `srf_viz/web/...`, `srf_viz::web`, target `srf_viz::web`; terminal `srf_viz/tui/...`, `srf_viz::tui`, targets `srf_viz::tui` and `srf_viz::tui_plugins` (were `srf/viz*`, `srf::viz*`). Engine types are `srf_engine::` (ROS-style: repo name = include folder = namespace = CMake target). Wire, topic, service and action names are unchanged.
 - One-step build: srf-engine is fetched from GitHub when it is not next to the repo (`SRF_ENGINE_GIT_TAG`, default `main`); README quick start in one command line.
 

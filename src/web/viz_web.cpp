@@ -22,30 +22,15 @@ void stop_handler(int) { g_stop.store(true); }
 
 std::vector<ContextLink::TopicSpec> default_forward_topics() {
   using srf_engine::net::Kind;
+  // 코어가 쓰는 것만: TF 버퍼 · URDF (로봇 모델 · MoveIt 등 패널이 같이 쓴다) · 진단 · 로그.
+  // 지도 · costmap · 경로 · odom · scan … 은 그것을 그리는 플러그인이 configure() 에서 add_topic 으로 더한다.
   std::vector<ContextLink::TopicSpec> topics{
       {"tf", Kind::TF, srf_engine::QOS_TF},
       {"tf_static", Kind::TF, srf_engine::QOS_TF_STATIC},
       {"robot_description", Kind::String, srf_engine::QOS_LATCHED},
-      {"map", Kind::Grid, srf_engine::QOS_LATCHED},
-      {"map_markers", Kind::MapMarkers, srf_engine::QOS_LATCHED},
-      {"scheduler/status", Kind::String, srf_engine::QOS_LATCHED},  // scheduler 노드: 작업·돌고 있는 회차·기록
-      {"global_costmap/costmap", Kind::Grid, srf_engine::QOS_LATCHED},
-      {"local_costmap/costmap", Kind::Grid, srf_engine::QOS_LATCHED},
-      {"plan", Kind::Path, srf_engine::QOS_LATCHED},
-      {"local_plan", Kind::Path, srf_engine::QOS_SENSOR_DATA},
-      {"scan", Kind::Scan, srf_engine::QOS_SENSOR_DATA},
-      {"imu", Kind::Imu, srf_engine::QOS_SENSOR_DATA},
-      {"odom", Kind::Odometry, srf_engine::QOS_SENSOR_DATA},
-      {"odometry/filtered", Kind::Odometry, srf_engine::QOS_SENSOR_DATA},
       {"joint_states", Kind::JointState, srf_engine::QOS_DEFAULT},
       {"diagnostics", Kind::Diagnostics, srf_engine::QOS_DEFAULT},
       {"rosout", Kind::Log, srf_engine::QOS_DEFAULT},
-      {"map_list", Kind::String, srf_engine::QOS_LATCHED},
-      {"map_name", Kind::String, srf_engine::QOS_LATCHED},
-      {"map_status", Kind::String, srf_engine::QOS_LATCHED},
-      {"slam_status", Kind::String, srf_engine::QOS_LATCHED},
-      {"goal_status", Kind::String, srf_engine::QOS_LATCHED},
-      {"collision_status", Kind::String, srf_engine::QOS_LATCHED},
   };
   return topics;
 }

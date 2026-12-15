@@ -1,5 +1,6 @@
 #include "srf_viz/web/viz_web_plugins.hpp"
 
+#include "diagnostics_web_plugin.hpp"  // plugins/diagnostics/web
 #include "srf_engine/util/json.hpp"
 
 namespace srf_viz::web {
@@ -17,17 +18,13 @@ std::string manifest_json(const std::vector<std::unique_ptr<IVizWebPlugin>>& plu
   return list.dump();
 }
 
-void register_core_web_plugins(VizWebPluginRegistry& registry,
+void register_web_plugins(VizWebPluginRegistry& registry,
                                const std::vector<std::string>& ids) {
   for (const auto& id : ids) {
     if (id == "teleop") {
       registry.add(id, "Teleop", "/plugins/teleop.js");
     } else if (id == "diagnostics") {
-      registry.add(id, "Diagnostics", "/plugins/diagnostics.js");
-    } else if (id == "markers") {
-      registry.add(id, "지도 마커 · 구역", "/plugins/markers.js");
-    } else if (id == "scheduler") {
-      registry.add(id, "스케줄", "/plugins/scheduler.js");
+      registry.add(id, [] { return std::make_unique<DiagnosticsWebPlugin>(); });
     }
   }
 }

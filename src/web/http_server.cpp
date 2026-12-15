@@ -64,7 +64,7 @@ bool latest_only(const std::string& topic) {
   // (map→odom과 URDF 고정 관절이 서로 다른 메시지다).
   return topic == "tf" || topic == "joint_states" || topic == "odom" ||
          topic == "odometry/filtered" || topic == "scan" || topic == "imu" ||
-         topic == "diagnostics" || topic == "local_plan" || topic == "moveit_state" ||
+         topic == "diagnostics_agg" || topic == "diagnostics_toplevel_state" || topic == "local_plan" || topic == "moveit_state" ||
          topic == "moveit_status" || topic == "arm_status" || topic == "slam_status" ||
          topic == "goal_status" || topic == "collision_status" || topic == "rl_nav_status" ||
          topic == "camera/color/image_raw" || topic == "camera/depth/image_rect_raw";

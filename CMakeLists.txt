@@ -99,7 +99,7 @@ if(SRF_BUILD_VIZ)
     target_compile_options(srf_viz_qt_plugins PRIVATE -Wall -Wextra -Wpedantic)
 
     # Stand-alone viewer: an empty grid with the built-in panels, to try the viewer itself.
-    add_executable(srf_viz_app apps/qt/main.cpp)
+    add_executable(srf_viz_app src/qt/main.cpp)
     set_target_properties(srf_viz_app PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qt")
     target_link_libraries(srf_viz_app PRIVATE srf_viz::qt srf_viz::qt_plugins)
 
@@ -131,7 +131,7 @@ if(SRF_BUILD_VIZ_WEB)
   target_compile_options(srf_viz_web_core PRIVATE -Wall -Wextra -Wpedantic)
 
   # Core web viewer: the gateway with the built-in panels only.
-  add_executable(srf_viz_web apps/web/main.cpp)
+  add_executable(srf_viz_web src/web/main.cpp)
   target_link_libraries(srf_viz_web PRIVATE srf_viz::web)
   target_compile_options(srf_viz_web PRIVATE -Wall -Wextra -Wpedantic)
   set_target_properties(srf_viz_web PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/web")
@@ -184,7 +184,7 @@ if(SRF_BUILD_VIZ_TUI)
   target_link_libraries(srf_viz_tui_plugins PUBLIC srf_viz::tui)
   target_compile_options(srf_viz_tui_plugins PRIVATE -Wall -Wextra -Wpedantic)
 
-  add_executable(srf_viz_tui apps/tui/main.cpp)
+  add_executable(srf_viz_tui src/tui/main.cpp)
   set_target_properties(srf_viz_tui PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tui")
   target_link_libraries(srf_viz_tui PRIVATE srf_viz::tui_plugins)
 
@@ -201,5 +201,9 @@ if(SRF_BUILD_VIZ_TUI)
   endif()
   install(TARGETS srf_viz_tui_core srf_viz_tui_plugins ARCHIVE DESTINATION lib)
 endif()
+
+# ---------------------------------------------------------------------------
+# Plugins with a panel in every viewer: plugins/<name>/{qt,tui,web}, added to the core plugin libraries above.
+add_subdirectory(plugins/diagnostics)
 
 install(DIRECTORY include/ DESTINATION include)
