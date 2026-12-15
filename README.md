@@ -137,6 +137,8 @@ Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, 
 | `F` / `L` | Follow robot / show lidar |
 | Drag · wheel | Rotate · pan · zoom |
 
+![Qt viewer attached to the recycling-ws simulator: map, costmaps, robot model, teleop panel](docs/images/qt.jpg)
+
 Panels: [docs/qt-plugins.md](docs/qt-plugins.md).
 
 ## Web viewer
@@ -147,7 +149,9 @@ Panels: [docs/qt-plugins.md](docs/qt-plugins.md).
 # browser: http://localhost:8080/
 ```
 
-![Web viewer: map/scan/plugin panels](docs/images/web.png)
+![Web viewer, 2D: the recycling-ws map with zones and markers, the robot, the scan and plugin panels](docs/images/web-2d.jpg)
+
+![Web viewer, 3D: the same robot with its URDF mesh, TF and map points](docs/images/web-3d.jpg)
 
 A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON RPC over WebSocket; every panel is a JS plugin (`www/plugins/*.js`) with a C++ side, `srf_viz::web::VizWebPlugin`, whose `configure()` adds the topics, RPCs and static folder the panel needs — the same shape as the Qt and terminal plugins. Details: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
 
@@ -162,7 +166,29 @@ The core page draws only the grid; the map layers are display plugins of the lib
 Every tab is a plugin: `topics` (topic list → rate, size and content of the selected topic), `teleop` (drive with w/a/s/d), `log` (rosout, filter with d/i/w/e), `diagnostics` (overall state and every status; ↑↓ selects, the right side shows its values). It is drawn with [FTXUI](https://github.com/ArthurSonzogni/FTXUI); if FTXUI 6+ is not installed, it is fetched at build time. To write a plugin, see [docs/tui.md](docs/tui.md).
 
 
+```text
+ srf  ● 연결됨 127.0.0.1:9000                                                                   1-9 탭 · q 종료
+토픽│주행│로그│진단
+────┴────┴────┴─────────────────────────────────────────────────────────────────────────────────────────────────
+ 전체 OK · diagnostics_agg · ↑↓/jk 로 고르기
+───────────────────────────────────────────────────────────────────────────────────┬────────────────────────────
+ OK    Nodes OK                                                                    │ Nodes
+   OK    node/arm_servo publisher 2 · service 5 · subscriber 5                     ├────────────────────────────
+   OK    node/behavior_server publisher 1 · service 5 · subscriber 1               │ 값 없음
+   OK    node/bt_navigator action_server 2 · publisher 2 · service 5 · subscriber 2│
+   OK    node/cartographer_node publisher 4 · service 5 · subscriber 5             │
+   OK    node/collision_monitor publisher 4 · service 5 · subscriber 6             │
+   OK    node/controller_manager action_server 1 · publisher 6 · service 9 · subscr│
+   OK    node/controller_server action_server 1 · publisher 2 · service 5 · subscri│
+   OK    node/depth_processor publisher 5 · service 5 · subscriber 4               │
+   …
+```
+
+*The terminal viewer's diagnostics tab, attached to the recycling-ws simulator.*
+
 ### Diagnostics panel (Qt · terminal · web)
+
+![Web viewer diagnostics panel: overall state and every node](docs/images/web-diagnostics.jpg)
 
 All three viewers have a `diagnostics` panel. It shows `diagnostics_toplevel_state` (the overall level) and the statuses from `diagnostics_agg`, grouped, when a [diagnostic_aggregator](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/diagnostic_aggregator.md) runs; without one it gathers `diagnostics` itself, latest per name, and marks a status STALE after 15 s without an update. Opening an entry shows its values; for a node (`node/<name>`) that is what it publishes, subscribes, serves and calls, its actions and its parameter values. Everything for it is in [plugins/diagnostics/](plugins/diagnostics): `qt/`, `tui/`, `web/` (the C++ plugin and `www/plugins/diagnostics.js`) and the model the Qt and terminal panels share, `srf_viz::DiagnosticsView` (`diagnostics_view.hpp`, target `srf_viz::diagnostics`). Its sources go into the core plugin libraries, so `register_web_plugins` · `register_qt_plugins` · `register_tui_plugins` with `diagnostics` turns it on.
 
