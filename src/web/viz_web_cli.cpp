@@ -13,7 +13,7 @@ namespace {
 
 void print_usage(const std::string& program) {
   std::printf(
-      "usage: %s [--robot HOST:PORT] [--token TOKEN] [--port PORT] [--bind ADDRESS] [--www DIR]\n",
+      "usage: %s [--robot HOST:PORT] [--token TOKEN] [--port PORT] [--bind ADDRESS] [--peer-port PORT] [--www DIR]\n",
       program.c_str());
 }
 
@@ -57,6 +57,12 @@ bool parse_viz_web_options(int argc, char** argv, VizWebOptions& options, bool& 
     }
     options.port = static_cast<std::uint16_t>(port);
     options.bind_address = args.get("--bind", options.bind_address);
+    const int peer_port = args.get("--peer-port", static_cast<int>(options.peer_port));
+    if (peer_port < 0 || peer_port > 65535) {
+      error = "--peer-port 값이 포트 범위(0..65535)가 아니다: " + std::to_string(peer_port);
+      return false;
+    }
+    options.peer_port = static_cast<std::uint16_t>(peer_port);
     options.www_root = args.get("--www", options.www_root);
     if (const auto unknown = args.unknown(); !unknown.empty()) {
       error = "알 수 없는 인자: " + unknown.front();

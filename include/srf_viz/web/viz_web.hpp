@@ -30,6 +30,9 @@ struct VizWebOptions {
   std::string token;  // 로봇이 토큰 인증을 걸었을 때 (--token)
   std::string bind_address = "0.0.0.0";
   std::uint16_t port = 8080;
+  // 다른 srf 앱 (object-detector 등) 이 이 게이트웨이에 붙을 peer 포트 (--peer-port, 0 = 받지 않는다). 붙은 앱은 로봇 토픽 · 서비스 · 액션을
+  //   이 게이트웨이를 거쳐 받는다 (srf-engine 중계) — 로봇은 PC 쪽으로 한 번만 보낸다
+  std::uint16_t peer_port = 0;
   std::string www_root = SRF_VIZ_WEB_ROOT;
   // 프로젝트 www. core www보다 먼저 찾는다 (프로젝트 JS/파일 우선).
   std::string overlay_root;

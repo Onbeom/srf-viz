@@ -31,6 +31,11 @@ int main(int argc, char** argv) {
     network.add_server(options.robot_host, options.robot_port);
   }
   network.token = options.token;
+  if (options.peer_port != 0) {  // 다른 srf 앱이 이 게이트웨이를 거쳐 로봇에 붙는다 (같은 토큰)
+    network.host = "0.0.0.0";
+    network.port = options.peer_port;
+    network.announce = false;
+  }
   srf_engine::App app(nullptr, network);
   srf_viz::web::VizWeb web(std::move(options), std::move(registry), app.context());
   if (!web.initialize(error)) {
