@@ -1,5 +1,6 @@
 #include "srf_viz/web/viz_web_plugins.hpp"
 
+#include "apps_web_plugin.hpp"         // plugins/apps/web
 #include "diagnostics_web_plugin.hpp"  // plugins/diagnostics/web
 #include "srf_engine/util/json.hpp"
 
@@ -25,6 +26,8 @@ void register_web_plugins(VizWebPluginRegistry& registry,
       registry.add(id, "Teleop", "/plugins/teleop.js");
     } else if (id == "diagnostics") {
       registry.add(id, [] { return std::make_unique<DiagnosticsWebPlugin>(); });
+    } else if (id == "apps") {
+      registry.add(id, [] { return std::make_unique<AppsWebPlugin>(); });
     }
   }
 }

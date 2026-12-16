@@ -23,7 +23,7 @@ int main(int argc, char** argv) {
   // from srf-scheduler's; project gateways add those and their own.
   srf_viz::web::VizWebPluginRegistry registry;
   srf_viz::web::register_web_plugins(registry,
-                                            {"teleop", "diagnostics"});
+                                            {"teleop", "diagnostics", "apps"});
 
   srf_engine::net::PeerNetworkOptions network;
   network.name = "srf_viz_web";

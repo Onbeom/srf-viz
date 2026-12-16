@@ -205,5 +205,6 @@ endif()
 # ---------------------------------------------------------------------------
 # Plugins with a panel in every viewer: plugins/<name>/{qt,tui,web}, added to the core plugin libraries above.
 add_subdirectory(plugins/diagnostics)
+add_subdirectory(plugins/apps)
 
 install(DIRECTORY include/ DESTINATION include)
