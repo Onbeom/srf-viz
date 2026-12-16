@@ -1,5 +1,26 @@
-# Apps 탭 (웹): 붙은 App 들의 트리 · 연결마다 왕복 지연 · 속도 — srf-engine 의 srf/apps 토픽 · srf/apps/<id> 서비스.
-# 코어 웹 플러그인 묶음 (srf_viz::web) 에 넣는다, 그래서 register_web_plugins 의 "apps" 로 켠다.
+# Apps (웹 탭 · Qt 탭 · 터미널 탭): 붙은 App 들 · 연결마다 왕복 지연 · 속도 — srf-engine 의 srf/apps 토픽 · srf/apps/<id> 서비스.
+# 각 화면의 소스를 srf-viz 코어 플러그인 묶음에 넣는다, 그래서 register_*_plugins 의 "apps" 로 켠다.
+# Qt · 터미널 패널이 같이 쓰는 모델: srf_viz::apps (apps_view.hpp)
+add_library(srf_viz_apps STATIC apps_view.cpp apps_view.hpp)
+add_library(srf_viz::apps ALIAS srf_viz_apps)
+target_include_directories(srf_viz_apps PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}> $<INSTALL_INTERFACE:include/srf_viz/plugins/apps>)
+target_link_libraries(srf_viz_apps PUBLIC srf_engine::srf_engine)
+target_compile_options(srf_viz_apps PRIVATE -Wall -Wextra -Wpedantic)
+install(TARGETS srf_viz_apps ARCHIVE DESTINATION lib)
+install(FILES apps_view.hpp DESTINATION include/srf_viz/plugins/apps)
+
+if(TARGET srf_viz_qt_plugins)
+  target_sources(srf_viz_qt_plugins PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/qt/apps_qt_plugin.cpp
+                                            ${CMAKE_CURRENT_SOURCE_DIR}/qt/apps_qt_plugin.hpp)
+  target_include_directories(srf_viz_qt_plugins PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/qt>)
+  target_link_libraries(srf_viz_qt_plugins PUBLIC srf_viz::apps)
+endif()
+
+if(TARGET srf_viz_tui_plugins)
+  target_sources(srf_viz_tui_plugins PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tui/apps_tui_plugin.cpp)
+  target_link_libraries(srf_viz_tui_plugins PUBLIC srf_viz::apps)
+endif()
+
 if(TARGET srf_viz_web_core)
   target_sources(srf_viz_web_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/web/apps_web_plugin.cpp)
   target_include_directories(srf_viz_web_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/web>)

@@ -23,6 +23,9 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QToolBar>
+#include <QToolButton>
+#include <QSettings>
+#include <QKeySequence>
 #include <QStringList>
 #include <QStatusBar>
 #include <QTableWidget>
@@ -127,6 +130,7 @@ VizWindow::VizWindow(srf_engine::Context& context, QWidget* parent) : QMainWindo
   panel_scroll->setMaximumWidth(768);
   panel_scroll->setWidget(panel);
   splitter->addWidget(panel_scroll);
+  left_panel_ = panel_scroll;
   splitter->addWidget(tabs);
   control_tabs_ = new QTabWidget(splitter);
   control_tabs_->setObjectName("control-panel");
@@ -142,6 +146,32 @@ VizWindow::VizWindow(srf_engine::Context& context, QWidget* parent) : QMainWindo
   layout->addWidget(splitter, 1);
   setCentralWidget(central);
   statusBar()->showMessage(scene_->help_text());
+
+  // 좌 · 우 패널 접기 — 가운데 화면만 크게 (대시보드). 이 컴퓨터에 기억한다 (웹 viz 의 ◧ ◨ 와 같다)
+  {
+    QSettings settings("srf", "viz");
+    left_hidden_ = settings.value("hide_left", false).toBool();
+    right_hidden_ = settings.value("hide_right", false).toBool();
+    for (const bool left : {true, false}) {
+      auto* button = new QToolButton(this);
+      button->setText(left ? "◧" : "◨");
+      button->setToolTip(left ? "왼쪽 패널 접기 · 펼치기 (Ctrl+[)" : "오른쪽 패널 접기 · 펼치기 (Ctrl+])");
+      button->setAutoRaise(true);
+      auto* action = new QAction(this);
+      action->setShortcut(QKeySequence(left ? "Ctrl+[" : "Ctrl+]"));
+      addAction(action);
+      const auto toggle = [this, left] {
+        bool& hidden = left ? left_hidden_ : right_hidden_;
+        hidden = !hidden;
+        QSettings("srf", "viz").setValue(left ? "hide_left" : "hide_right", hidden);
+        apply_panes();
+      };
+      connect(button, &QToolButton::clicked, this, toggle);
+      connect(action, &QAction::triggered, this, toggle);
+      statusBar()->addPermanentWidget(button);
+    }
+    apply_panes();
+  }
 
   connect(scene_, &SceneView::follow_changed, this, [this](bool follow) {
     if (auto* box = findChild<QCheckBox*>("followBox"); box != nullptr && box->isChecked() != follow) {
@@ -322,6 +352,11 @@ void VizWindow::build_panel(QWidget* panel) {
 }
 
 
+void VizWindow::apply_panes() {
+  if (left_panel_ != nullptr) left_panel_->setVisible(!left_hidden_);
+  if (control_tabs_ != nullptr) control_tabs_->setVisible(!right_hidden_ && control_tabs_->count() > 0);
+}
+
 void VizWindow::add_dock(QDockWidget* dock, Qt::DockWidgetArea area) {
   (void)area;
   if (dock == nullptr) {
@@ -341,7 +376,7 @@ void VizWindow::add_dock(QDockWidget* dock, Qt::DockWidgetArea area) {
     scroll->setWidget(content);
     const int index = control_tabs_->addTab(scroll, dock->windowTitle());
     control_tabs_->setCurrentIndex(index);
-    control_tabs_->show();
+    apply_panes();  // 접어 두지 않았으면 보인다
     dock->hide();
     dock->setParent(this);
     return;

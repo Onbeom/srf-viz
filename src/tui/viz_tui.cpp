@@ -95,7 +95,7 @@ bool parse_viz_tui_options(int argc, char** argv, VizTuiOptions& options, bool& 
     const srf_engine::Args args(argc, argv);
     if (args.help()) {
       std::printf(
-          "usage: %s [--robot HOST:PORT] [--token TOKEN] [--plugins a,b]\n"
+          "usage: %s [--robot HOST:PORT] [--token TOKEN] [--plugins a,b] [--peer-port PORT]\n"
           "  탭: 1~9 · 탭 안: 화살표/Enter/마우스 · 종료: q\n",
           argv[0]);
       help = true;
@@ -114,6 +114,12 @@ bool parse_viz_tui_options(int argc, char** argv, VizTuiOptions& options, bool& 
       }
     }
     options.token = args.get("--token", options.token);
+    const int peer_port = args.get("--peer-port", 0);
+    if (peer_port < 0 || peer_port > 65535) {
+      error = "--peer-port 가 잘못됐다: " + std::to_string(peer_port);
+      return false;
+    }
+    options.peer_port = static_cast<std::uint16_t>(peer_port);
     if (const auto plugins = args.value("--plugins")) {
       options.plugins.clear();
       for (const auto& id : srf_engine::strings::split(*plugins, ',')) {

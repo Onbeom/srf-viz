@@ -43,6 +43,11 @@ srf_engine::net::PeerNetworkOptions peer_network_options(const VizOptions& optio
     const ServerAddress address = parse_server(options.server);
     network.add_server(address.host, address.port);
   }
+  if (options.peer_port != 0) {  // 다른 srf 앱이 이 Viz 를 거쳐 로봇에 붙는다 (같은 토큰) — 로봇은 한 번만 보낸다
+    network.host = "0.0.0.0";
+    network.port = options.peer_port;
+    network.announce = false;
+  }
   return network;
 }
 

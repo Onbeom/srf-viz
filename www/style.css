@@ -531,6 +531,15 @@ aside {
 /* 플러그인 패널이 없으면 오른쪽 칸을 없앤다 (app.js loadPlugins) */
 body.no-plugins main { grid-template-columns: var(--left-width) minmax(0, 1fr) 0; }
 body.no-plugins #right, body.no-plugins #right-resizer { display: none; }
+/* 좌 · 우 메뉴 접기 (헤더 ◧ ◨, app.js) — 가운데 화면만 크게 (대시보드) */
+body.hide-left main { grid-template-columns: 0 minmax(0, 1fr) var(--right-width); }
+body.hide-right main, body.hide-left.no-plugins main { grid-template-columns: 0 minmax(0, 1fr) 0; }
+body.hide-right:not(.hide-left) main { grid-template-columns: var(--left-width) minmax(0, 1fr) 0; }
+body.hide-left #left, body.hide-left #left-resizer, body.hide-right #right, body.hide-right #right-resizer { display: none; }
+#stage { grid-column: 2; }  /* 왼쪽을 숨겨도 가운데 칸에 (grid 가 앞으로 당기지 않게) */
+#right { grid-column: 3; }
+.pane-toggle { padding: 2px 8px; font-size: 16px; line-height: 1; }
+.pane-toggle.off { opacity: 0.45; }
 .diag-summary { font-weight: 600; padding: 0 0 6px; }
 
 @media (max-width: 1250px) {

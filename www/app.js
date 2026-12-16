@@ -1588,6 +1588,26 @@ const host = {
   },
 };
 
+// 좌 · 우 메뉴 접기 · 펼치기 (헤더 ◧ ◨). 이 브라우저에 기억한다. ?left=0 · ?right=0 은 그 화면에서만 접는다 (대시보드 · 키오스크)
+for (const side of ['left', 'right']) {
+  const button = document.getElementById(`toggle-${side}`);
+  const key = `srf-viz:hide-${side}`;
+  const apply = (hidden) => {
+    document.body.classList.toggle(`hide-${side}`, hidden);
+    button?.classList.toggle('off', hidden);
+    button?.setAttribute('aria-pressed', String(!hidden));
+  };
+  let hidden = false;
+  try { hidden = localStorage.getItem(key) === '1'; } catch { /* 저장소가 없으면 펼친 채 */ }
+  if (urlParams.get(side) === '0') hidden = true;
+  apply(hidden);
+  button?.addEventListener('click', () => {
+    hidden = !hidden;
+    apply(hidden);
+    try { localStorage.setItem(key, hidden ? '1' : '0'); } catch { /* 이번만 */ }
+  });
+}
+
 {
   const follow = document.getElementById('follow');
   if (follow) {

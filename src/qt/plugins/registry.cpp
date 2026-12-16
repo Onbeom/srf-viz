@@ -2,6 +2,7 @@
 
 #include <memory>
 
+#include "apps_qt_plugin.hpp"         // plugins/apps/qt
 #include "diagnostics_qt_plugin.hpp"  // plugins/diagnostics/qt
 #include "srf_viz/qt/plugins/teleop_plugin.hpp"
 
@@ -13,6 +14,8 @@ void register_qt_plugins(VizPluginRegistry& registry, const std::vector<std::str
       registry.add(id, [] { return std::make_unique<TeleopPlugin>(); });
     } else if (id == "diagnostics") {
       registry.add(id, [] { return std::make_unique<DiagnosticsPlugin>(); });
+    } else if (id == "apps") {
+      registry.add(id, [] { return std::make_unique<AppsPlugin>(); });
     }
   }
 }

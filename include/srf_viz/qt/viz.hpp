@@ -23,6 +23,7 @@ struct VizOptions {
   std::vector<std::string> plugins;
   double duration = 2.0;           // screenshot 대기 시간
   double distance = 0.0;           // 카메라 거리 (0 = 기본)
+  std::uint16_t peer_port = 0;     // 0 이 아니면 다른 srf 앱이 이 Viz 를 거쳐 로봇에 붙는다 (viz-web --peer-port 와 같다)
 };
 
 // VizOptions::server를 App의 PeerNetwork 설정으로 바꾼다.

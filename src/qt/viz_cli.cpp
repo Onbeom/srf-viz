@@ -33,7 +33,7 @@ void print_usage(const std::string& program, const VizCliDefaults& defaults) {
   std::printf(
       "usage: %s [--server HOST[:PORT]] [--fixed-frame FRAME] [--tab 3d|map|moveit]\n"
       "       [--plugins a,b,...] [--manual|--teleop|--manipulator|--no-manual] [--no-plugins]\n"
-      "       [--distance M] [--screenshot PATH] [--duration SEC]%s\n",
+      "       [--distance M] [--screenshot PATH] [--duration SEC] [--peer-port PORT]%s\n",
       program.c_str(),
       defaults.usage_extra.empty() ? "" : ("\n       " + defaults.usage_extra).c_str());
 }
@@ -74,6 +74,12 @@ bool parse_viz_options(int argc, char** argv, const VizCliDefaults& defaults, Vi
     options.tab = args.get("--tab", options.tab);
     plugins_text = args.get("--plugins", plugins_text);
     options.distance = args.get("--distance", options.distance);
+    const int peer_port = args.get("--peer-port", 0);
+    if (peer_port < 0 || peer_port > 65535) {
+      error = "--peer-port 가 잘못됐다: " + std::to_string(peer_port);
+      return false;
+    }
+    options.peer_port = static_cast<std::uint16_t>(peer_port);
     if (args.flag("--manual")) teleop = manipulator = true;
     teleop = args.flag("--teleop") || teleop;
     manipulator = args.flag("--manipulator") || manipulator;

@@ -1,6 +1,6 @@
 #pragma once
 
-// 코어 TUI 플러그인: topics(토픽 목록·주기·내용), teleop(키보드 주행), log(rosout), diagnostics(진단).
+// 코어 TUI 플러그인: topics(토픽 목록·주기·내용), teleop(키보드 주행), log(rosout), diagnostics(진단), apps(붙은 App · 왕복 지연 · 속도).
 #include <string>
 #include <vector>
 

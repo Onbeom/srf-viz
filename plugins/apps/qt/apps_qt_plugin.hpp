@@ -1,0 +1,49 @@
+#pragma once
+
+#include <QObject>
+#include <QString>
+
+#include <future>
+#include <memory>
+#include <string>
+
+#include "apps_view.hpp"
+#include "srf_viz/qt/viz_plugin.hpp"
+
+class QLabel;
+class QTextBrowser;
+class QTimer;
+class QTreeWidget;
+
+namespace srf_viz::qt {
+
+// Apps 탭 (웹 Apps 탭과 같다): srf/apps 를 낸 App 마다 한 줄 + 그 아래 연결 (왕복 지연 · 속도 · 큐 · 버림 · 1 분 추이).
+// 안 들리는 App 은 멈춘 채 흐려지다 60 초에 사라진다. App 을 누르면 오른쪽에 srf/apps/<id> (토픽 · 구독 · 서비스, 겹침 !),
+// 다시 누르면 닫힌다. 펼친 동안 5 초마다 다시 받는다.
+class AppsPlugin final : public QObject, public VizPlugin {
+  Q_OBJECT
+
+ public:
+  AppsPlugin();
+  ~AppsPlugin() override;
+
+  void initialize(VizHost& host) override;
+  void shutdown() override;
+
+ private:
+  void refresh();
+  void fetch_detail();
+  void show_detail(const AppDetail& detail);
+
+  std::unique_ptr<AppsView> view_;
+  QLabel* summary_ = nullptr;
+  QTreeWidget* tree_ = nullptr;
+  QTextBrowser* detail_ = nullptr;
+  QTimer* timer_ = nullptr;
+  std::string selected_;                 // 펼친 App id (빈 것 = 닫힘)
+  std::future<AppDetail> pending_;       // srf/apps/<id> 를 부르는 중 (화면 스레드를 막지 않게)
+  int detail_age_ms_ = 0;
+  bool active_ = false;
+};
+
+}  // namespace srf_viz::qt

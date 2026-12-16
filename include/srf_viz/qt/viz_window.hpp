@@ -60,6 +60,10 @@ class VizWindow : public QMainWindow, public VizHost {
   SceneView* scene_ = nullptr;
   QTabWidget* tabs_ = nullptr;
   QTabWidget* control_tabs_ = nullptr;
+  QWidget* left_panel_ = nullptr;  // Displays · Topics (접을 수 있다)
+  bool left_hidden_ = false;       // 좌 · 우 패널 접기 (상태 표시줄 ◧ ◨ · Ctrl+[ · Ctrl+]) — QSettings 에 기억한다
+  bool right_hidden_ = false;
+  void apply_panes();
   MapView2D* map_view_ = nullptr;
   QComboBox* fixed_frame_ = nullptr;
   QTableWidget* table_ = nullptr;

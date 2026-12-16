@@ -1,6 +1,7 @@
 import { element } from './util.js';
 
-// Apps 탭: 붙은 App 들의 트리 (부모 = 받은 쪽, 자식 = 거기 붙은 App) · 연결마다 왕복 지연 · 속도 · 큐 · 버림 · 1 분 추이.
+// Apps 탭 (대시보드): srf/apps 를 낸 App 마다 카드 하나 — 이름 · id · 포트 · 붙는 곳 · 마지막 수신 · 연결마다 왕복 지연 · 속도 · 큐 · 버림 · 1 분 추이.
+//   안 들리는 App 은 그 자리에 멈춘 채 흐려지다 사라진다.
 // srf/apps 토픽 (App 마다 2 초마다 자기 소개) 로 갱신하고, App 을 누르면 apps/detail (= srf/apps/<id>) 로
 // 내는 토픽 · 구독 · 서비스를 본다. 여러 App 이 같이 내는 토픽 · 주인이 둘 이상인 서비스는 ! (같은 App 을 두 번 띄운 실수).
 const STALE_MS = 5000;    // 이만큼 안 들리면 끊김
@@ -10,14 +11,25 @@ const RTT_BAD_MS = 100;
 const SHARED = new Set(['rosout', 'diagnostics', 'parameter_events', 'srf/apps']);  // 원래 App 마다 낸다
 
 const STYLE = `
-.apps-view { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); gap: 10px; padding: 48px 10px 10px; overflow: hidden; color: var(--text); }
+.apps-view { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 48px 10px 10px; overflow: hidden; color: var(--text); }
+.apps-view.with-detail { grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); }
+.apps-view:not(.with-detail) > .apps-detail { display: none; }
 .apps-view > div { overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
 .apps-summary { color: var(--muted); margin-bottom: 6px; }
-.apps-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; align-items: center; padding: 3px 4px; border-radius: 4px; cursor: pointer; font-family: ui-monospace, monospace; font-size: 12px; }
-.apps-row:hover, .apps-row.selected { background: var(--line); }
-.apps-row .name { white-space: pre; }
-.apps-row .stats { display: flex; gap: 10px; align-items: center; white-space: nowrap; color: var(--muted); }
-.apps-row.stale .name { color: var(--muted); text-decoration: line-through; }
+.apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 10px; }
+.apps-card { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; cursor: pointer; transition: opacity 0.8s, border-color 0.2s; font-size: 12px; }
+.apps-card:hover, .apps-card.selected { border-color: var(--accent); }
+.apps-card.stale { filter: grayscale(1); }
+.apps-card .head { display: flex; align-items: baseline; gap: 6px; }
+.apps-card .title { font-weight: 600; font-size: 13px; overflow-wrap: anywhere; }
+.apps-card .id { color: var(--muted); font-family: ui-monospace, monospace; }
+.apps-card .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; }
+.apps-card .dot.live { background: var(--accent); }
+.apps-card .dot.gone { background: var(--muted); }
+.apps-card .meta, .apps-card .heard { color: var(--muted); margin-top: 3px; }
+.apps-card .links { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; font-family: ui-monospace, monospace; }
+.apps-card .link { padding: 2px 0; }
+.apps-card .stats { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; color: var(--muted); padding-left: 12px; }
 .apps-bad { color: var(--bad) !important; }
 .apps-detail h3 { margin: 10px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
 .apps-detail .item { font-family: ui-monospace, monospace; font-size: 12px; padding: 1px 0; overflow-wrap: anywhere; }
@@ -59,6 +71,9 @@ export function init(host) {
   document.head.append(style);
   const root = element('div', 'apps-view');
   const left = element('div');
+  const summary = element('div', 'apps-summary');
+  const grid = element('div', 'apps-grid');
+  left.append(summary, grid);
   const detail = element('div', 'apps-detail');
   root.append(left, detail);
   view.panel.append(root);
@@ -97,61 +112,72 @@ export function init(host) {
     return stats;
   }
 
-  function renderTree() {
+  // 카드 하나 = App 하나 (srf/apps 를 들은 것). 안 들리면 그 자리에 멈춘 채 점점 흐려지다 FORGET_MS 에 사라진다
+  const cardEls = new Map();  // id → 카드 요소 (다시 그려도 자리 · 누른 상태가 그대로)
+  function renderCards() {
     const now = Date.now();
-    for (const [id, entry] of apps) if (now - entry.at > FORGET_MS) apps.delete(id);
-    const children = new Map();  // 부모 id → [{ id, link (자식이 본 것) | unknown }]
-    const hasParent = new Set();
-    for (const { info } of apps.values()) {
-      for (const link of info.links || []) {
-        if (link.dir === 'out' && apps.has(link.id)) {
-          if (!children.has(link.id)) children.set(link.id, []);
-          children.get(link.id).push({ id: info.id, link });
-          hasParent.add(info.id);
-        } else if (link.dir === 'in' && !apps.has(link.id)) {
-          // srf/apps 를 내지 않는 App (옛 버전 · srf CLI) — 부모가 본 연결로 보여 준다
-          if (!children.has(info.id)) children.set(info.id, []);
-          children.get(info.id).push({ unknown: link.app || '?', link, parent: info.id });
-        }
+    for (const [id, entry] of apps) {
+      if (now - entry.at > FORGET_MS) {
+        apps.delete(id);
+        cardEls.get(id)?.remove();
+        cardEls.delete(id);
       }
     }
-    left.replaceChildren();
     const stale = [...apps.values()].filter((entry) => now - entry.at > STALE_MS).length;
-    left.append(element('div', 'apps-summary', `App ${apps.size}개${stale ? ` · 끊김 ${stale}` : ''} · 부모 = 받은 쪽, ↑자식이 보냄 ↓자식이 받음`));
-    if (!apps.size) left.append(element('div', 'apps-summary', 'srf/apps 를 아직 못 들었다 (2 초마다 온다 · 옛 srf-engine 은 내지 않는다)'));
-    const shown = new Set();
-    const draw = (node, depth, prefix, last) => {
-      const row = element('div', 'apps-row');
-      const branch = depth ? `${prefix}${last ? '└─ ' : '├─ '}` : '';
-      if (node.unknown) {
-        row.append(element('span', 'name', `${branch}${node.unknown} (srf/apps 없음)`), linkStats(node.link, ''));
-        left.append(row);
-        return;
-      }
-      const entry = apps.get(node.id);
-      const again = shown.has(node.id);
-      const listen = entry.info.listen ? `  :${entry.info.listen}` : '';
-      row.append(element('span', 'name', `${branch}${short(entry.info)}${listen}${again ? '  (위)' : ''}`));
-      if (node.link) row.append(linkStats(node.link, `${node.id}|${node.link.id}`));
-      if (now - entry.at > STALE_MS) row.classList.add('stale');
-      if (node.id === selected) row.classList.add('selected');
-      row.addEventListener('click', () => select(node.id));
-      left.append(row);
-      if (again) return;
-      shown.add(node.id);
-      const kids = children.get(node.id) || [];
-      kids.forEach((kid, index) => draw(kid, depth + 1, depth ? `${prefix}${last ? '   ' : '│  '}` : '', index === kids.length - 1));
-    };
+    summary.textContent = apps.size
+      ? `App ${apps.size}개${stale ? ` · 안 들림 ${stale}` : ''} · 2 초마다 srf/apps · ${STALE_MS / 1000} 초 안 들리면 멈춤 · ${FORGET_MS / 1000} 초에 사라짐`
+      : 'srf/apps 를 아직 못 들었다 (2 초마다 온다 · 옛 srf-engine 은 내지 않는다)';
     const ids = [...apps.keys()].sort((a, b) => short(apps.get(a).info).localeCompare(short(apps.get(b).info)));
-    for (const id of ids) if (!hasParent.has(id)) draw({ id }, 0, '', true);
-    for (const id of ids) if (!shown.has(id)) draw({ id }, 0, '', true);  // 뿌리 없이 고리로만 이어진 App
+    for (const id of ids) {
+      const { info, at } = apps.get(id);
+      let card = cardEls.get(id);
+      if (!card) {
+        card = element('div', 'apps-card');
+        card.addEventListener('click', () => select(id));
+        cardEls.set(id, card);
+      }
+      grid.append(card);  // 정렬 순서대로 (이미 있으면 옮기기만)
+      const age = now - at;
+      const live = age <= STALE_MS;
+      // 멈춘 뒤 흐려진다: 1 → 0.25 (FORGET_MS 에 사라진다)
+      card.style.opacity = live ? '1' : String(Math.max(0.25, 1 - ((age - STALE_MS) / (FORGET_MS - STALE_MS)) * 0.75));
+      card.classList.toggle('stale', !live);
+      card.classList.toggle('selected', id === selected);
+      const head = element('div', 'head');
+      head.append(element('span', `dot ${live ? 'live' : 'gone'}`), element('span', 'title', info.app), element('span', 'id', `#${String(info.id).slice(0, 6)}`));
+      const meta = element('div', 'meta', [
+        info.listen ? `받음 :${info.listen}` : '받지 않음',
+        info.servers?.length ? `붙는 곳 ${info.servers.join(', ')}` : '',
+        info.token ? '토큰' : '토큰 없음',
+        `v${info.protocol}`,
+      ].filter(Boolean).join(' · '));
+      const heard = element('div', live ? 'heard' : 'heard apps-bad',
+        `마지막 수신 ${age < 1000 ? '방금' : `${(age / 1000).toFixed(age < 10000 ? 1 : 0)}초 전`} (${new Date(at).toLocaleTimeString()})`);
+      const links = element('div', 'links');
+      for (const link of info.links || []) {
+        const other = apps.get(link.id)?.info;
+        const line = element('div', 'link');
+        line.append(element('span', 'peer', `${link.dir === 'out' ? '→' : '←'} ${other ? short(other) : `${link.app}#${String(link.id).slice(0, 6)}`}`));
+        // 붙인 쪽 기록 (자식|부모) — 받은 쪽 카드도 같은 연결의 추이를 보여 준다
+        line.append(linkStats(link, link.dir === 'out' ? `${id}|${link.id}` : `${link.id}|${id}`));
+        links.append(line);
+      }
+      if (!(info.links || []).length) links.append(element('div', 'muted', '연결 없음'));
+      card.replaceChildren(head, meta, heard, links);
+    }
   }
 
   // 누른 App 의 자세한 몫. ! 를 가리려면 다른 App 들 것도 필요하다 — 고를 때마다 모두 다시 받는다
   async function select(id) {
-    selected = id;
-    renderTree();
+    selected = selected === id ? null : id;  // 같은 카드를 다시 누르면 닫는다 — 카드만 넓게 (대시보드)
+    root.classList.toggle('with-detail', selected !== null);
+    renderCards();
+    if (selected === null) return;
     detail.replaceChildren(element('div', 'apps-summary', '불러오는 중…'));
+    await refreshDetail(id);
+  }
+
+  async function refreshDetail(id) {
     await Promise.all([...apps.keys()].map((appId) => host.rpc('apps/detail', { id: appId })
       .then((json) => details.set(appId, json)).catch(() => details.delete(appId))));
     if (selected === id) renderDetail();
@@ -161,7 +187,7 @@ export function init(host) {
     detail.replaceChildren();
     const info = details.get(selected);
     if (!info) {
-      detail.append(element('div', 'apps-summary', selected ? '응답이 없다 (끊겼거나 옛 버전)' : 'App 을 누르면 토픽 · 서비스가 나온다'));
+      detail.append(element('div', 'apps-summary', selected ? '응답이 없다 (끊겼거나 옛 버전)' : 'App 을 누르면 토픽 · 서비스가 나온다 (다시 누르면 닫힌다)'));
       return;
     }
     const others = [...details.entries()].filter(([id]) => id !== selected).map(([, json]) => json);
@@ -182,7 +208,9 @@ export function init(host) {
     section('서비스', info.services || [], (name) => others.filter((json) => json.services?.includes(name)).map(short));
   }
 
-  setInterval(renderTree, 1000);  // 메시지마다 다시 그리면 누르기 어렵다
-  renderTree();
+  // 펼친 상세도 5 초마다 다시 받는다 (열려 있는 동안만)
+  setInterval(() => { if (selected !== null) refreshDetail(selected); }, 5000);
+  setInterval(renderCards, 1000);  // 메시지마다 다시 그리면 누르기 어렵다 · "몇 초 전" 이 흐른다
+  renderCards();
   renderDetail();
 }

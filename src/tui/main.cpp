@@ -30,6 +30,11 @@ int main(int argc, char** argv) {
   network.name = "srf_viz_tui";
   network.add_server(options.robot_host, options.robot_port);
   network.token = options.token;
+  if (options.peer_port != 0) {  // 다른 srf 앱이 이 Viz 를 거쳐 로봇에 붙는다 (같은 토큰) — 로봇은 한 번만 보낸다
+    network.host = "0.0.0.0";
+    network.port = options.peer_port;
+    network.announce = false;
+  }
 
   // 엔진 콘솔 로그(stderr)가 화면을 깨지 않게 도는 동안 파일로 돌린다. 로봇 로그는 log 탭(rosout)에서 본다.
   const std::string log_path = (std::filesystem::temp_directory_path() / "srf_viz_tui.log").string();

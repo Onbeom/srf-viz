@@ -14,9 +14,10 @@ struct VizTuiOptions {
   std::uint16_t robot_port = 9000;
   std::string token;                 // 로봇이 토큰 인증을 쓰면 같은 값
   std::vector<std::string> plugins;  // 비우면 등록된 전부 (등록 순서대로 탭)
+  std::uint16_t peer_port = 0;       // 0 이 아니면 다른 srf 앱이 이 Viz 를 거쳐 로봇에 붙는다 (viz-web --peer-port 와 같다)
 };
 
-// --robot HOST:PORT, --token TOKEN, --plugins a,b. --help면 help=true로 두고 true.
+// --robot HOST:PORT, --token TOKEN, --plugins a,b, --peer-port PORT. --help면 help=true로 두고 true.
 bool parse_viz_tui_options(int argc, char** argv, VizTuiOptions& options, bool& help, std::string& error);
 
 class VizTui {
