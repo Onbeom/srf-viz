@@ -1460,6 +1460,9 @@ const host = {
   async getParameters(node, names) {
     return rpc('params/get', { node, names });
   },
+  async describeParameters(node, names) {  // {descriptors: {name: {type, read_only, description}}}
+    return rpc('params/describe', { node, names });
+  },
   sendTwist,
   sendString,
   setTeleopSpeed(linear, angular) {

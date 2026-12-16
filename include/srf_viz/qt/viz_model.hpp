@@ -79,6 +79,8 @@ class VizModel {
   void publish_cmd_vel(double linear, double angular);
 
   // RPC 편의 함수. 실패하면 error/message에 이유를 채운다.
+  // 읽기 전용인가 (ROS 2 describe_parameters). 물어볼 수 없으면 false
+  bool parameter_read_only(const std::string& node_name, const std::string& name);
   bool set_parameters(const std::string& node_name,
                       const std::map<std::string, srf_engine::ParamValue>& values, std::string& error);
   [[nodiscard]] std::optional<srf_engine::ParamValue> get_parameter(const std::string& node_name,

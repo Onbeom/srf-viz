@@ -311,6 +311,26 @@ void register_default_web_rpc(WebRpc& rpc, srf_engine::Context& context) {
     return result;
   });
 
+  // 읽기 전용 · 설명 (ROS 2 describe_parameters) — 화면이 바꿀 수 없는 칸을 잠근다
+  rpc.add("params/describe", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+    srf_engine::msgs::rcl_interfaces::DescribeParametersRequest request;
+    for (const auto& name : params["names"].as_array()) request.names.push_back(name.as_string());
+    const auto response = context.services().call<srf_engine::msgs::rcl_interfaces::DescribeParametersRequest,
+                                                  srf_engine::msgs::rcl_interfaces::DescribeParametersResponse>(
+        params["node"].as_string() + "/describe_parameters", request);
+    srf_engine::Json descriptors = srf_engine::Json::object();
+    for (const auto& d : response.descriptors) {
+      srf_engine::Json one = srf_engine::Json::object();
+      one["type"] = static_cast<std::int64_t>(d.type);
+      one["read_only"] = d.read_only;
+      one["description"] = d.description;
+      descriptors[d.name] = std::move(one);
+    }
+    srf_engine::Json result = srf_engine::Json::object();
+    result["descriptors"] = std::move(descriptors);
+    return result;
+  });
+
   rpc.add("params/set", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
     const std::string node_name = params["node"].as_string();
     const auto requested = json_object_map(params["parameters"]);

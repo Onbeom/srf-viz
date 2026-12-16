@@ -143,6 +143,7 @@ Low-rate commands (maps, parameters, actions) go as JSON RPC in text frames. A g
 | `topic/subscribe`, `topic/unsubscribe` | `name` | toggle subscription |
 | `params/get` | `node, names: [...]` | `<node>/get_parameters` |
 | `params/set` | `node, parameters: {name: value}` (reads the current type first to preserve int/double) | `<node>/set_parameters` |
+| `params/describe` | `node, names: [...]` → `descriptors: {name: {type, read_only, description}}` (read-only parameters are rejected by `params/set` with a reason) | `<node>/describe_parameters` |
 | `controller/switch` | `start: [...], stop: [...], strictness` | `controller_manager/switch_controller` |
 | `rl/reload` | — | `rl_nav_controller/reload` |
 
@@ -226,7 +227,7 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 | `registerTopic({name, kind, qos, source, subscribe})`, `subscribeTopic(name)`, `unsubscribeTopic(name)`, `refreshTopics()` | Manage gateway topics |
 | `rpc(method, params, timeoutMs=10000)` → `Promise` | JSON RPC (rejects on failure) |
 | `onEvent(name, cb)` → dispose function | Receive events during RPC processing |
-| `getParameters(node, names)`, `setParameters(node, params)` | `params/get` · `params/set` |
+| `getParameters(node, names)`, `setParameters(node, params)`, `describeParameters(node, names)` | `params/get` · `params/set` · `params/describe` |
 | `sendTwist(topic, linear, angular)`, `sendJointState(topic, names, positions)` | Publish from the browser |
 | `setTeleopSpeed(linear, angular)` | Speed shared by keyboard and Teleop (0.03–0.30, 0.2–1.8) |
 | `sendBinary(topic, kind, payload)`, `Writer` | Publish a binary message (`Writer` builds the payload; kind = `net_protocol` Kind) |

@@ -330,6 +330,18 @@ std::optional<srf_engine::msgs::TransformStamped> VizModel::transform_in_fixed(c
   }
 }
 
+bool VizModel::parameter_read_only(const std::string& node_name, const std::string& name) {
+  using namespace srf_engine::msgs::rcl_interfaces;
+  DescribeParametersRequest request;
+  request.names = {name};
+  try {
+    const auto response = node_.call_service<DescribeParametersRequest, DescribeParametersResponse>(node_name + "/describe_parameters", request);
+    return !response.descriptors.empty() && response.descriptors[0].read_only;
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
 bool VizModel::set_parameters(const std::string& node_name,
                               const std::map<std::string, srf_engine::ParamValue>& values,
                               std::string& error) {
