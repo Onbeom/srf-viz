@@ -1290,6 +1290,7 @@ function createTopicEntry(info) {
 
   checkbox.addEventListener('change', async () => {
     const target = checkbox.checked;
+    rememberTopicOff(info.name, !target);
     checkbox.disabled = true;
     try {
       const response = await rpc(target ? 'topic/subscribe' : 'topic/unsubscribe',
@@ -1326,7 +1327,24 @@ function insertTopicEntry(entry) {
   else container.append(entry.row);
 }
 
+// 사용자가 끈 topic 은 새로고침 · 재연결 뒤에도 꺼 둔다 (플러그인이 다시 구독해도 끈다) — 이 브라우저의 localStorage
+const TOPICS_OFF_KEY = 'srf.viz.topics.off';
+function topicsOff() {
+  try { return new Set(JSON.parse(localStorage.getItem(TOPICS_OFF_KEY) || '[]')); } catch { return new Set(); }
+}
+function rememberTopicOff(name, off) {
+  const set = topicsOff();
+  if (off) set.add(name); else set.delete(name);
+  try { localStorage.setItem(TOPICS_OFF_KEY, JSON.stringify([...set])); } catch { /* 저장 못 하면 이번만 */ }
+}
+
 function renderTopics(topics) {
+  const off = topicsOff();
+  for (const info of topics) {
+    if (!info.subscribed || !off.has(info.name)) continue;
+    info.subscribed = false;  // 화면은 바로 꺼진 것으로, 게이트웨이에도 끈다
+    rpc('topic/unsubscribe', { name: info.name }).catch(() => {});
+  }
   const ordered = [...topics].sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const signature = ordered
       .map((info) => `${info.name}:${info.kind}:${info.source}:${info.subscribed ? 1 : 0}:${info.qos || ''}`)
