@@ -1324,18 +1324,38 @@ void SceneView::draw_voxels(QPainter& painter, const std::shared_ptr<const srf_e
   if (!frame) {
     return;
   }
-  std::map<QRgb, QList<QPointF>> buckets;  // 같은 색끼리 한 번에 (채널마다 위 4 비트)
+  // 웹 (navigation.js drawVoxels3d) 과 같은 모양: 장애물 (점의 16 번째 바이트 ≥ 254) 은 불투명한 자홍 껍질 — 지붕 (255) 은 밝게, 팽창은 그 둘레의 옅은 안개 (비용이 낮을수록 옅다).
+  // 안개를 먼저 그려 껍질이 위에 온다. shortcut: 깊이 정렬이 없어 뒤쪽 껍질이 앞 것 위에 그려질 수 있다, OpenGL 로 옮길 때 고친다
+  const std::size_t step = cloud->point_step;
+  const bool kinds = step >= 16 && cloud->data.size() >= cache.points.size() * step;
+  std::map<QRgb, QList<QPointF>> haze, shell;  // 같은 색끼리 한 번에
   for (std::size_t index = 0; index < cache.points.size(); ++index) {
     const auto& point = cache.points[index];
     const srf_engine::msgs::Vector3 fixed = srf_engine::math::apply(frame->transform, srf_engine::msgs::Vector3{point[0], point[1], point[2]});
     const Projected projected = project(QVector3D(static_cast<float>(fixed.x), static_cast<float>(fixed.y), static_cast<float>(fixed.z)));
-    if (projected.visible) {
-      const auto& color = cache.colors[index];
-      buckets[qRgb(color[0] & 0xF0, color[1] & 0xF0, color[2] & 0xF0)] << projected.point;
+    if (!projected.visible) {
+      continue;
+    }
+    const auto& color = cache.colors[index];
+    int kind = kinds ? cloud->data[index * step + 15] : 0;
+    if (kind == 0) {  // 옛 로봇: 색으로 가른다 (자홍 = 장애물)
+      kind = color[0] == 255 && color[2] == 255 ? 254 : std::max<int>(1, color[0]);
+    }
+    if (kind >= 254) {
+      shell[kind == 255 ? qRgb(255, 70, 225) : qRgb(165, 45, 145)] << projected.point;
+    } else if (kind == 253) {
+      haze[qRgba(0, 230, 255, 70)] << projected.point;
+    } else {
+      const int level = kind * 4 / 253;  // 0 ~ 3
+      haze[qRgba(255, 120 + 25 * level, 40, 12 + 22 * level)] << projected.point;
     }
   }
-  for (const auto& [rgb, points] : buckets) {
-    painter.setPen(QPen(QColor(rgb), 3.0));
+  for (const auto& [rgba, points] : haze) {
+    painter.setPen(QPen(QColor::fromRgba(rgba), 7.0, Qt::SolidLine, Qt::RoundCap));
+    painter.drawPoints(points.constData(), static_cast<int>(points.size()));
+  }
+  for (const auto& [rgb, points] : shell) {
+    painter.setPen(QPen(QColor(rgb), 5.0));
     painter.drawPoints(points.constData(), static_cast<int>(points.size()));
   }
 }

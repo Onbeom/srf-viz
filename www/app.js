@@ -2463,7 +2463,8 @@ function draw3dOccupancyGrid(message, builder, alpha) {
 
 // 3D 점 (지도 · 3D 지도 표면 · 포인트 클라우드) 을 그래픽카드 (WebGL) 로 그린다. 플러그인은 draw3d 의 info.drawPoints(points) 를 부르고,
 // false 가 오면 (WebGL 이 없거나 컨텍스트를 잃었다) 예전처럼 Canvas 2D (CPU) 로 그린다. 투영은 project3d 와 같고, 그린 그림을 그 자리 (표시 순서) 에 겹친다.
-//   points: { key (플러그인마다 고유 — GPU 버퍼 자리), xyz: Float32Array (x y z …), color: Uint8Array (r g b 또는 r g b a …), channels: 3 | 4, count, frame: {x, y, z, yaw}, size: [k, min, max] — 점 한 변 = clamp(k / 깊이, min, max) px }
+//   points: { key (플러그인마다 고유 — GPU 버퍼 자리), xyz: Float32Array (x y z …), color: Uint8Array (r g b 또는 r g b a …), channels: 3 | 4, count, frame: {x, y, z, yaw}, size: [k, min, max] — 점 한 변 = clamp(k / 깊이, min, max) px,
+//             solid: 앞의 몇 점이 불투명한가 (없으면 다) — 그 뒤 점은 반투명 안개로: 불투명한 점에 가려지지만 서로는 안 가리고 겹쳐 쌓이며, 둥글게 가장자리가 옅어진다 }
 const gpuPoints = (() => {
   const glCanvas = document.createElement('canvas');
   const gl = glCanvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true });
@@ -2500,7 +2501,7 @@ void main() {
   gl_PointSize = clamp(size.x / depth, size.y, size.z) * size.w;
   tint = vec4(color.rgb * color.a, color.a);
 }`));
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec4 tint; void main() { gl_FragColor = tint; }'));
+    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec4 tint; uniform float soft; void main() { gl_FragColor = tint * (soft > 0.5 ? clamp(1.0 - 2.0 * distance(gl_PointCoord, vec2(0.5)), 0.0, 1.0) : 1.0); }'));
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
   } catch (error) {
@@ -2509,7 +2510,7 @@ void main() {
   }
   const at = { position: gl.getAttribLocation(program, 'position'), color: gl.getAttribLocation(program, 'color') };
   const uniform = (name) => gl.getUniformLocation(program, name);
-  const u = { frame: uniform('frame'), camera: uniform('camera'), lens: uniform('lens'), size: uniform('size') };
+  const u = { frame: uniform('frame'), camera: uniform('camera'), lens: uniform('lens'), size: uniform('size'), soft: uniform('soft') };
   const slots = new Map();  // points.key 마다 GPU 버퍼 한 벌: 배열이 바뀔 때 (새 메시지) 만 다시 올린다 — 버퍼를 새로 만들지 않아 GPU 메모리가 쌓이지 않는다
   const upload = (points) => {
     let entry = slots.get(points.key);
@@ -2551,7 +2552,15 @@ void main() {
     gl.uniform4f(u.lens, cam.distance, Math.min(info.width, info.height) * 0.95, info.width, info.height);
     const [k, min, max] = points.size || [14, 1.5, 4];
     gl.uniform4f(u.size, k, min, max, ratio);
-    gl.drawArrays(gl.POINTS, 0, points.count);
+    const solid = Math.min(points.solid ?? points.count, points.count);
+    gl.uniform1f(u.soft, 0);
+    if (solid) gl.drawArrays(gl.POINTS, 0, solid);
+    if (solid < points.count) {
+      gl.depthMask(false);
+      gl.uniform1f(u.soft, 1);
+      gl.drawArrays(gl.POINTS, solid, points.count - solid);
+      gl.depthMask(true);
+    }
     context3d.drawImage(glCanvas, 0, 0, info.width, info.height);
     return true;
   };
