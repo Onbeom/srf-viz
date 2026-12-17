@@ -1,4 +1,4 @@
-#include "srf_viz/qt/plugins/teleop_plugin.hpp"
+#include "teleop_qt_plugin.hpp"
 
 #include <QAbstractSlider>
 #include <QAbstractSpinBox>

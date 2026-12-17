@@ -23,6 +23,8 @@ VizModel::VizModel(srf_engine::Context& context)
   subscribe_latest<srf_engine::msgs::OccupancyGrid>("map", map_, srf_engine::QOS_LATCHED);
   subscribe_latest<srf_engine::msgs::OccupancyGrid>("global_costmap/costmap", global_costmap_, srf_engine::QOS_LATCHED);
   subscribe_latest<srf_engine::msgs::OccupancyGrid>("local_costmap/costmap", local_costmap_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::PointCloud2>("global_costmap/costmap_voxels", global_costmap_voxels_, srf_engine::QOS_LATCHED);
+  subscribe_latest<srf_engine::msgs::PointCloud2>("local_costmap/costmap_voxels", local_costmap_voxels_, srf_engine::QOS_LATCHED);
   subscribe_latest<srf_engine::msgs::Path>("plan", plan_, srf_engine::QOS_LATCHED);
   subscribe_latest<srf_engine::msgs::Path>("local_plan", local_plan_, srf_engine::QOS_SENSOR_DATA);
   {
@@ -170,6 +172,14 @@ std::shared_ptr<const srf_engine::msgs::Odometry> VizModel::filtered() const {
 std::shared_ptr<const srf_engine::msgs::OccupancyGrid> VizModel::map() const {
   std::lock_guard<std::mutex> lock(mutex_);
   return map_;
+}
+std::shared_ptr<const srf_engine::msgs::PointCloud2> VizModel::global_costmap_voxels() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return global_costmap_voxels_;
+}
+std::shared_ptr<const srf_engine::msgs::PointCloud2> VizModel::local_costmap_voxels() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return local_costmap_voxels_;
 }
 std::shared_ptr<const srf_engine::msgs::OccupancyGrid> VizModel::global_costmap() const {
   std::lock_guard<std::mutex> lock(mutex_);

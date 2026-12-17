@@ -24,6 +24,8 @@ const state = {
 
 // Teleop 플러그인 슬라이더와 키보드 WASD가 같은 속도를 쓰도록 공유한다.
 const teleopSpeeds = { linear: 0.18, angular: 0.8 };
+let teleopMaxLinear = 0.30;  // 터틀봇 한계 — 드론 (enableDroneKeys) 은 1.0 m/s 까지
+const teleopSpeedListeners = [];
 
 // 서버가 아는 토픽 카탈로그와 현재 구독 상태. 플러그인이 추가한 토픽도 여기에 합친다.
 const topicCatalog = new Map();
@@ -362,6 +364,7 @@ function applyTransforms(transforms) {
       parent: transform.header.frame,
       x: transform.translation.x,
       y: transform.translation.y,
+      z: transform.translation.z,  // 높이 (나는 로봇: base_footprint → base_link). 기울기 (roll · pitch) 는 보지 않는다
       yaw: yawOf(transform.rotation),
     });
   }
@@ -373,18 +376,19 @@ function compose(first, second) {
   return {
     x: first.x + cos * second.x - sin * second.y,
     y: first.y + sin * second.x + cos * second.y,
+    z: (first.z || 0) + (second.z || 0),
     yaw: first.yaw + second.yaw,
   };
 }
 
 function lookup(target, source, depth = 0) {
-  if (target === source) return { x: 0, y: 0, yaw: 0 };
+  if (target === source) return { x: 0, y: 0, z: 0, yaw: 0 };
   if (depth > 64) return null;
   const link = state.tf.get(source);
   if (!link) return null;
   const parent = lookup(target, link.parent, depth + 1);
   if (!parent) return null;
-  return compose(parent, { x: link.x, y: link.y, yaw: link.yaw });
+  return compose(parent, link);
 }
 
 function transformPoint(transform, x, y) {
@@ -395,7 +399,7 @@ function transformPoint(transform, x, y) {
 }
 
 function frameTransform(frame) {
-  if (!frame || frame === 'map') return { x: 0, y: 0, yaw: 0 };
+  if (!frame || frame === 'map') return { x: 0, y: 0, z: 0, yaw: 0 };
   const inMap = lookup('map', frame);
   if (inMap) return inMap;
   const slam = state.latest.get('slam_status');
@@ -983,9 +987,10 @@ function sendJointState(topicName, names, positions) {
   writer.u32(0);
   return sendBinary(topicName, 7, writer.data);
 }
-function sendTwist(topicName, linear, angular) {
+// lateral (linear.y) · vertical (linear.z) 은 드론 같은 로봇만 쓴다
+function sendTwist(topicName, linear, angular, lateral = 0, vertical = 0) {
   const writer = new Writer();
-  writer.f64(linear); writer.f64(0); writer.f64(0);
+  writer.f64(linear); writer.f64(lateral); writer.f64(vertical);
   writer.f64(0); writer.f64(0); writer.f64(angular);
   return sendBinary(topicName, 1, writer.data);
 }
@@ -1395,6 +1400,7 @@ async function registerTopic({ name, kind, qos = 'default', source, subscribe = 
 }
 
 async function setTopicSubscribed(name, subscribed) {
+  rememberTopicOff(name, !subscribed);  // 일부러 켠 · 끈 것이다: 켰는데 "꺼 둔 topic" 기억이 5 초 뒤 다시 끄지 않게
   const response = await rpc(subscribed ? 'topic/subscribe' : 'topic/unsubscribe', { name });
   if (!response.ok) throw new Error(response.error || 'topic subscription 실패');
   await refreshTopics();
@@ -1441,13 +1447,20 @@ const host = {
   },
   // 지도(2D) 왼쪽 클릭을 받는다: callback({x, y} 지도 좌표, event). null이면 놓는다.
   captureMapClick(callback) { mapCapture = callback || null; },
-  // 지도(2D) 누르고 끄는 도구 (예: srf-nav 목표 · 2D Pose): { active() → 지금 받을지, down(world, event), move(world, event),
+  // 지도(2D) 누르고 끄는 도구 (예: srf-nav 목표 · Initialpose Estimate): { active() → 지금 받을지, down(world, event), move(world, event),
   //   up(world, event), cancel() (핀치로 끊겼다) }. 반환값을 부르면 뗀다
   addMapTool(tool) {
     mapTools.push(tool);
     return () => { const index = mapTools.indexOf(tool); if (index >= 0) mapTools.splice(index, 1); };
   },
+  // 3D 화면 누르고 끄는 도구 (예: srf-nav 의 3D 목표): { active(), down(pointer, event) → true 면 이 끌기를 가져간다 (아니면 orbit · pan),
+  //   move(pointer, event), up(pointer, event), cancel() }. pointer = { x, y (화면), onPlane(z) → {x, y} | null, heightAt(x, y) → z | null }
+  add3dTool(tool) {
+    view3dTools.push(tool);
+    return () => { const index = view3dTools.indexOf(tool); if (index >= 0) view3dTools.splice(index, 1); };
+  },
   registerTopic,
+  topicInfo(name) { return topicCatalog.get(name); },  // { name, kind, qos, source, subscribed } — 게이트웨이가 아는 그대로
   subscribeTopic(name) { return setTopicSubscribed(name, true); },
   unsubscribeTopic(name) { return setTopicSubscribed(name, false); },
   refreshTopics,
@@ -1465,16 +1478,20 @@ const host = {
   },
   sendTwist,
   sendString,
+  // teleop_drone 플러그인이 부른다: 키보드에 U/O (옆) · I/K (위아래) 를 더한다
+  enableDroneKeys() { droneKeys = true; teleopMaxLinear = 1.0; },
   setTeleopSpeed(linear, angular) {
     const nextLinear = Number(linear);
     const nextAngular = Number(angular);
     if (Number.isFinite(nextLinear)) {
-      teleopSpeeds.linear = Math.min(0.30, Math.max(0.03, nextLinear));
+      teleopSpeeds.linear = Math.min(teleopMaxLinear, Math.max(0.03, nextLinear));
     }
     if (Number.isFinite(nextAngular)) {
       teleopSpeeds.angular = Math.min(1.8, Math.max(0.2, nextAngular));
     }
   },
+  // 키보드 Q/Z 로 속도가 바뀌면 부른다 (Teleop 패널이 슬라이더를 맞춘다)
+  onTeleopSpeed(callback) { teleopSpeedListeners.push(callback); },
   sendJointState,
   // 바이너리 토픽 보내기 (kind = net_protocol Kind 번호, payload = Writer 로 만든 바이트)
   sendBinary,
@@ -1516,7 +1533,12 @@ const host = {
   transformPoint,
   yawOf,
   mat4Apply,
-  tfFrames() { return [...state.tf.keys()]; },
+  // 프레임 이름: TF 는 자식 이름으로 들어 있어, 부모로만 나오는 뿌리 (map — SLAM · 위치 추정이 map → odom 을 낼 때) 도 넣는다
+  tfFrames() {
+    const frames = new Set(state.tf.keys());
+    for (const entry of state.tf.values()) frames.add(entry.parent);
+    return [...frames];
+  },
   // 그리기 도우미 (표시의 draw2d · draw3d 안에서 부른다)
   draw: {
     arrow2d: (origin, yaw, length, color, label) => drawYawArrow(origin, yaw, length, color, label),
@@ -1815,7 +1837,8 @@ const context3d = canvas3d.getContext('2d');
 
 
 const view = { cx: 0, cy: 0, scale: 60 };
-const camera3d = { yaw: -0.55, pitch: 0.62, distance: 2.4, tx: 0, ty: 0 };
+const camera3d = { yaw: -0.55, pitch: 0.62, distance: 2.4, tx: 0, ty: 0, tz: 0 };  // tz: 보는 점의 높이 (PageUp/PageDown · Shift+휠)
+const raise3d = (dz) => { camera3d.tz = Math.max(-2, Math.min(15, camera3d.tz + dz)); };
 let dragging = false;
 let dragged = false;
 let dragStart = { x: 0, y: 0 };
@@ -1864,6 +1887,7 @@ function worldToScreen(x, y) {
 const overlays = [];
 let mapCapture = null;
 const mapTools = [];
+const view3dTools = [];
 const mapWorld = (event) => {
   const rect = canvas.getBoundingClientRect();
   return screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
@@ -1894,7 +1918,7 @@ canvas.addEventListener('pointerdown', (event) => {
     return;
   }
   const tool = event.button === 0 ? mapTools.find((item) => { try { return item.active?.(); } catch (error) { return false; } }) : null;
-  if (tool) {  // 플러그인 도구가 누르기~떼기를 맡는다 (목표 · 2D Pose · 웨이포인트)
+  if (tool) {  // 플러그인 도구가 누르기~떼기를 맡는다 (목표 · Initialpose Estimate · 웨이포인트)
     activeTool = tool;
     try { tool.down?.(mapWorld(event), event); } catch (error) { console.error('map tool', error); }
     event.preventDefault();
@@ -2097,14 +2121,53 @@ function project3d(x, y, z) {
   const ry = -sy * dx + cy * dy;
   const cp = Math.cos(camera3d.pitch);
   const sp = Math.sin(camera3d.pitch);
-  const depth = ry * sp - z * cp + camera3d.distance;
+  const dz = z - camera3d.tz;
+  const depth = ry * sp - dz * cp + camera3d.distance;
   if (depth <= 0.08) return null;
   const scale = Math.min(width, height) * 0.95 / depth;
   return {
     x: width * 0.5 + rx * scale,
-    y: height * 0.56 - (ry * cp + z * sp) * scale,
+    y: height * 0.56 - (ry * cp + dz * sp) * scale,
     depth,
   };
+}
+
+// project3d 의 역: 화면의 한 점이 높이 z 인 수평면과 만나는 곳 · (x, y) 수직선 위에서 그 화면 높이에 오는 z
+function pointer3d(event) {
+  const rect = canvas3d.getBoundingClientRect();
+  const x = event.clientX - rect.left, y = event.clientY - rect.top;
+  const k = Math.min(rect.width, rect.height) * 0.95;
+  const a = (rect.height * 0.56 - y) / k, b = (x - rect.width * 0.5) / k;
+  const cy = Math.cos(camera3d.yaw), sy = Math.sin(camera3d.yaw), cp = Math.cos(camera3d.pitch), sp = Math.sin(camera3d.pitch);
+  return {
+    x, y,
+    onPlane(z) {
+      const dz = z - camera3d.tz, den = cp - a * sp;
+      if (Math.abs(den) < 1e-6) return null;
+      const ry = (a * (camera3d.distance - dz * cp) - dz * sp) / den;
+      const depth = ry * sp - dz * cp + camera3d.distance;
+      if (depth <= 0.08) return null;  // 지평선 위를 눌렀다
+      const rx = b * depth;
+      return { x: camera3d.tx + cy * rx - sy * ry, y: camera3d.ty + sy * rx + cy * ry };
+    },
+    heightAt(px, py) {
+      const ry = -sy * (px - camera3d.tx) + cy * (py - camera3d.ty), den = sp + a * cp;
+      return Math.abs(den) < 1e-6 ? null : camera3d.tz + (a * (ry * sp + camera3d.distance) - ry * cp) / den;
+    },
+  };
+}
+
+// 2D · 3D 왼쪽 위: 로봇 (base_link, 없으면 base_footprint) 의 map 자리 — 드론은 높이 z 가 여기서만 숫자로 보인다
+function drawRobotReadout(ctx) {
+  const inMap = lookup('map', 'base_link');  // map → odom 이 없으면 (SLAM idle) odom 자리로, 그렇다고 적는다
+  const pose = inMap || lookup('odom', 'base_link') || robotPose();
+  if (!pose) return;
+  const text = `robot${inMap ? '' : ' (odom)'}  x ${pose.x.toFixed(2)}  y ${pose.y.toFixed(2)}  z ${(pose.z || 0).toFixed(2)} m  yaw ${(pose.yaw * 180 / Math.PI).toFixed(0)}°`;
+  ctx.font = '12px ui-monospace, monospace';
+  ctx.fillStyle = 'rgba(10, 14, 20, 0.7)';
+  ctx.fillRect(8, 52, ctx.measureText(text).width + 12, 20);  // 탭 단추 (2D · 3D) 바로 아래 — 왼쪽 아래는 조작 안내 글이 있다
+  ctx.fillStyle = '#c9d4e3';
+  ctx.fillText(text, 14, 66);
 }
 
 function draw3dGrid() {
@@ -2169,7 +2232,7 @@ function draw3dBox(cx, cy, yaw, width, length, height, color) {
 
 function projectBasePoint(point, transform, c, s) {
   return project3d(transform.x + c * point[0] - s * point[1],
-                   transform.y + s * point[0] + c * point[1], point[2]);
+                   transform.y + s * point[0] + c * point[1], (transform.z || 0) + point[2]);
 }
 
 function draw3dPrimitive(primitive, transform) {
@@ -2254,9 +2317,10 @@ function draw3dMesh(items, transform, options = {}) {
         const local = mat4Apply(item.transform, vertex);
         const x = transform.x + c * local[0] - s * local[1];
         const y = transform.y + s * local[0] + c * local[1];
-        const projected = project3d(x, y, local[2]);
+        const z = (transform.z || 0) + local[2];
+        const projected = project3d(x, y, z);
         if (!projected) { ok = false; break; }
-        world.push({ x, y, z: local[2], projected });
+        world.push({ x, y, z, projected });
       }
       if (!ok) continue;
       const ux = world[1].x - world[0].x;
@@ -2397,6 +2461,102 @@ function draw3dOccupancyGrid(message, builder, alpha) {
   context3d.restore();
 }
 
+// 3D 점 (지도 · 3D 지도 표면 · 포인트 클라우드) 을 그래픽카드 (WebGL) 로 그린다. 플러그인은 draw3d 의 info.drawPoints(points) 를 부르고,
+// false 가 오면 (WebGL 이 없거나 컨텍스트를 잃었다) 예전처럼 Canvas 2D (CPU) 로 그린다. 투영은 project3d 와 같고, 그린 그림을 그 자리 (표시 순서) 에 겹친다.
+//   points: { key (플러그인마다 고유 — GPU 버퍼 자리), xyz: Float32Array (x y z …), color: Uint8Array (r g b 또는 r g b a …), channels: 3 | 4, count, frame: {x, y, z, yaw}, size: [k, min, max] — 점 한 변 = clamp(k / 깊이, min, max) px }
+const gpuPoints = (() => {
+  const glCanvas = document.createElement('canvas');
+  const gl = glCanvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false, depth: true });
+  if (!gl) return null;
+  let lost = false;
+  glCanvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); lost = true; });
+  const shader = (type, source) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, source);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const program = gl.createProgram();
+  try {
+    gl.attachShader(program, shader(gl.VERTEX_SHADER, `
+attribute vec3 position;
+attribute vec4 color;
+uniform vec4 frame;   // x y yaw z
+uniform vec4 camera;  // tx ty yaw pitch
+uniform vec4 lens;    // distance · k (= min(w, h) * 0.95) · w · h  (CSS px)
+uniform vec4 size;    // k min max · 화면 배율 (devicePixelRatio)
+varying vec4 tint;
+void main() {
+  float c0 = cos(frame.z), s0 = sin(frame.z);
+  vec3 p = vec3(frame.x + c0 * position.x - s0 * position.y, frame.y + s0 * position.x + c0 * position.y, frame.w + position.z);
+  float dx = p.x - camera.x, dy = p.y - camera.y;
+  float cy = cos(camera.z), sy = sin(camera.z), cp = cos(camera.w), sp = sin(camera.w);
+  float rx = cy * dx + sy * dy, ry = -sy * dx + cy * dy;
+  float depth = ry * sp - p.z * cp + lens.x;
+  const float n = 0.08, f = 500.0;
+  gl_Position = vec4(2.0 * lens.y * rx / lens.z, 2.0 * lens.y * (ry * cp + p.z * sp) / lens.w - 0.12 * depth,
+                     depth * (f + n) / (f - n) - 2.0 * f * n / (f - n), depth);
+  gl_PointSize = clamp(size.x / depth, size.y, size.z) * size.w;
+  tint = vec4(color.rgb * color.a, color.a);
+}`));
+    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, 'precision mediump float; varying vec4 tint; void main() { gl_FragColor = tint; }'));
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
+  } catch (error) {
+    console.warn('3D 점: WebGL 셰이더를 못 만들었다 — CPU 로 그린다', error);
+    return null;
+  }
+  const at = { position: gl.getAttribLocation(program, 'position'), color: gl.getAttribLocation(program, 'color') };
+  const uniform = (name) => gl.getUniformLocation(program, name);
+  const u = { frame: uniform('frame'), camera: uniform('camera'), lens: uniform('lens'), size: uniform('size') };
+  const slots = new Map();  // points.key 마다 GPU 버퍼 한 벌: 배열이 바뀔 때 (새 메시지) 만 다시 올린다 — 버퍼를 새로 만들지 않아 GPU 메모리가 쌓이지 않는다
+  const upload = (points) => {
+    let entry = slots.get(points.key);
+    if (!entry) slots.set(points.key, (entry = { position: gl.createBuffer(), colors: gl.createBuffer() }));
+    if (entry.xyz === points.xyz && entry.color === points.color) return entry;
+    gl.bindBuffer(gl.ARRAY_BUFFER, entry.position);
+    gl.bufferData(gl.ARRAY_BUFFER, points.xyz, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, entry.colors);
+    gl.bufferData(gl.ARRAY_BUFFER, points.color, gl.STATIC_DRAW);
+    entry.xyz = points.xyz;
+    entry.color = points.color;
+    return entry;
+  };
+  console.info('3D 점: WebGL', gl.getParameter(gl.VERSION));
+  return (points, info) => {
+    if (lost || gl.isContextLost()) return false;
+    if (!points.count) return true;
+    const ratio = window.devicePixelRatio || 1;
+    const w = Math.max(1, Math.floor(info.width * ratio)), h = Math.max(1, Math.floor(info.height * ratio));
+    if (glCanvas.width !== w || glCanvas.height !== h) { glCanvas.width = w; glCanvas.height = h; }
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(program);
+    const entry = upload(points);
+    gl.bindBuffer(gl.ARRAY_BUFFER, entry.position);
+    gl.enableVertexAttribArray(at.position);
+    gl.vertexAttribPointer(at.position, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, entry.colors);
+    gl.enableVertexAttribArray(at.color);
+    gl.vertexAttribPointer(at.color, points.channels || 3, gl.UNSIGNED_BYTE, true, 0, 0);  // 3 채널이면 a 는 1 로 채워진다
+    const f = points.frame || {};
+    const cam = info.camera;
+    gl.uniform4f(u.frame, f.x || 0, f.y || 0, f.yaw || 0, (f.z || 0) - (cam.tz || 0));
+    gl.uniform4f(u.camera, cam.tx, cam.ty, cam.yaw, cam.pitch);
+    gl.uniform4f(u.lens, cam.distance, Math.min(info.width, info.height) * 0.95, info.width, info.height);
+    const [k, min, max] = points.size || [14, 1.5, 4];
+    gl.uniform4f(u.size, k, min, max, ratio);
+    gl.drawArrays(gl.POINTS, 0, points.count);
+    context3d.drawImage(glCanvas, 0, 0, info.width, info.height);
+    return true;
+  };
+})();
+
 function draw3d() {
   const width = canvas3d.clientWidth;
   const height = canvas3d.clientHeight;
@@ -2417,10 +2577,12 @@ function draw3dScene(width, height) {
   draw3dGrid();
   // 표시 (플러그인): order3d (없으면 order) 순서로
   const info = { project3d, camera: camera3d, width, height };
+  info.drawPoints = (points) => (gpuPoints ? gpuPoints(points, info) : false);
   for (const overlay of sortedOverlays('order3d')) {
     if (overlay.key && !state.settings[overlay.key]) continue;
     try { overlay.draw3d?.(context3d, info); } catch (error) { console.error('overlay3d', error); }
   }
+  drawRobotReadout(context3d);
 }
 
 // 그리는 순서: 작은 order 먼저 (지도 10 · costmap 20 · 경로 30 · scan 40 · TF 45 · … · 로봇 80). 같으면 더한 순서
@@ -2436,6 +2598,7 @@ let drag3dMode = 'orbit';
 let drag3dLast = { x: 0, y: 0 };
 const pointers3d = new Map();
 let pinch3d = null;
+let tool3d = null;  // 이 끌기를 가져간 add3dTool 도구
 canvas3d.addEventListener('contextmenu', (event) => event.preventDefault());
 canvas3d.addEventListener('pointerdown', (event) => {
   pointers3d.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -2448,11 +2611,18 @@ canvas3d.addEventListener('pointerdown', (event) => {
       midY: (a.y + b.y) / 2,
     };
     drag3d = false;
+    tool3d?.cancel?.();
+    tool3d = null;
     event.preventDefault();
     return;
   }
   if (pointers3d.size > 2) {
     return;
+  }
+  if (event.button === 0) {
+    const pointer = pointer3d(event);
+    tool3d = view3dTools.find((item) => { try { return item.active?.() && item.down(pointer, event); } catch (error) { console.error(error); return false; } }) || null;
+    if (tool3d) return;
   }
   drag3d = true;
   drag3dMode = event.button === 2 || event.shiftKey ? 'pan' : 'orbit';
@@ -2488,6 +2658,7 @@ canvas3d.addEventListener('pointermove', (event) => {
     event.preventDefault();
     return;
   }
+  if (tool3d) return void tool3d.move?.(pointer3d(event), event);
   if (!drag3d) return;
   const dx = event.clientX - drag3dLast.x;
   const dy = event.clientY - drag3dLast.y;
@@ -2506,6 +2677,7 @@ canvas3d.addEventListener('pointermove', (event) => {
 });
 canvas3d.addEventListener('pointerup', (event) => {
   pointers3d.delete(event.pointerId);
+  if (tool3d) { const tool = tool3d; tool3d = null; tool.up?.(pointer3d(event), event); }
   if (pinch3d) {
     if (pointers3d.size < 2) pinch3d = null;
     drag3d = false;
@@ -2515,12 +2687,15 @@ canvas3d.addEventListener('pointerup', (event) => {
 });
 canvas3d.addEventListener('pointercancel', (event) => {
   pointers3d.delete(event.pointerId);
+  tool3d?.cancel?.();
+  tool3d = null;
   if (pointers3d.size < 2) pinch3d = null;
   drag3d = false;
 });
 canvas3d.addEventListener('dblclick', () => {
   camera3d.tx = 0;
   camera3d.ty = 0;
+  camera3d.tz = 0;
   camera3d.distance = 2.4;
   camera3d.yaw = -0.55;
   camera3d.pitch = 0.62;
@@ -2528,6 +2703,7 @@ canvas3d.addEventListener('dblclick', () => {
 });
 canvas3d.addEventListener('wheel', (event) => {
   event.preventDefault();
+  if (event.shiftKey) return raise3d((event.deltaY || event.deltaX) < 0 ? 0.25 : -0.25);  // Shift+휠: 보는 점 위 · 아래
   camera3d.distance = Math.max(0.6, Math.min(12.0, camera3d.distance * (event.deltaY < 0 ? 0.9 : 1.1)));
 }, { passive: false });
 
@@ -2580,6 +2756,7 @@ function render() {
     if (overlay.key && !state.settings[overlay.key]) continue;
     try { overlay.draw2d?.(context, info); } catch (error) { console.error('overlay', error); }
   }
+  drawRobotReadout(context);
   } catch (error) {
     console.error('render', error);
   }
@@ -2592,6 +2769,7 @@ canvas.tabIndex = 0;
 canvas.focus();
 const keys = new Set();
 let teleopTimer = null;
+let droneKeys = false;
 // 모바일에서 버튼을 길게 눌러도 컨텍스트 메뉴/선택이 뜨지 않게 한다.
 document.addEventListener('contextmenu', (event) => {
   if (event.target.closest && event.target.closest('button, .view-tab, .view-tool, .btn-row')) {
@@ -2613,7 +2791,15 @@ function sendKeyboard() {
   if (keys.has('s') || keys.has('arrowdown')) linear -= linearSpeed * 0.65;
   if (keys.has('a') || keys.has('arrowleft')) angular += angularSpeed;
   if (keys.has('d') || keys.has('arrowright')) angular -= angularSpeed;
-  sendTwist('cmd_vel_teleop', linear, angular);
+  let lateral = 0;
+  let vertical = 0;
+  if (droneKeys) {
+    if (keys.has('u')) lateral += linearSpeed;
+    if (keys.has('o')) lateral -= linearSpeed;
+    if (keys.has('i')) vertical += linearSpeed;
+    if (keys.has('k')) vertical -= linearSpeed;
+  }
+  sendTwist('cmd_vel_teleop', linear, angular, lateral, vertical);
 }
 window.addEventListener('keydown', (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement ||
@@ -2621,7 +2807,27 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   const key = event.key.toLowerCase();
-  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key)) {
+  if ((key === 'q' || key === 'z') && !event.ctrlKey && !event.metaKey && !event.altKey) {  // Q 빠르게 · Z 느리게 (×1.25, 시뮬레이터 창과 같다)
+    const factor = key === 'q' ? 1.25 : 1 / 1.25;
+    teleopSpeeds.linear = Math.min(teleopMaxLinear, Math.max(0.03, teleopSpeeds.linear * factor));
+    teleopSpeeds.angular = Math.min(1.8, Math.max(0.2, teleopSpeeds.angular * factor));
+    for (const callback of teleopSpeedListeners) callback(teleopSpeeds.linear, teleopSpeeds.angular);
+    toast(`속도 ${teleopSpeeds.linear.toFixed(2)} m/s · ${teleopSpeeds.angular.toFixed(2)} rad/s`);
+    return;
+  }
+  if ((key === 'pageup' || key === 'pagedown') && activeView === '3d') {  // 3D: 보는 점을 위 · 아래로 (드론 높이를 본다)
+    event.preventDefault();
+    raise3d(key === 'pageup' ? 0.5 : -0.5);
+    return;
+  }
+  if (key === 'f' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) {  // F: follow robot 켜기 · 끄기
+    const follow = $('follow');
+    follow.checked = !follow.checked;
+    follow.dispatchEvent(new Event('change'));
+    return;
+  }
+  if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(key) ||
+      (droneKeys && ['u', 'o', 'i', 'k'].includes(key))) {
     event.preventDefault();
     keys.add(key);
     if (!teleopTimer) teleopTimer = setInterval(sendKeyboard, 50);
@@ -2636,6 +2842,7 @@ window.addEventListener('keyup', (event) => {
     sendTwist('cmd_vel_teleop', 0, 0);
   }
 });
+document.addEventListener('visibilitychange', () => { if (document.hidden) window.dispatchEvent(new Event('blur')); });  // 가려진 탭이 키를 누른 채 남아 로봇을 계속 몰지 않게
 window.addEventListener('blur', () => {
   keys.clear();
   if (!teleopTimer) return;  // 키로 몰던 중이 아니면 0 을 보내지 않는다 (teleop 0 이 0.5 s 동안 주행을 막는다)

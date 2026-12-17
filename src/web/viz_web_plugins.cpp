@@ -2,6 +2,8 @@
 
 #include "apps_web_plugin.hpp"         // plugins/apps/web
 #include "diagnostics_web_plugin.hpp"  // plugins/diagnostics/web
+#include "teleop_drone_web_plugin.hpp"  // plugins/teleop_drone/web
+#include "teleop_web_plugin.hpp"       // plugins/teleop/web
 #include "srf_engine/util/json.hpp"
 
 namespace srf_viz::web {
@@ -23,7 +25,9 @@ void register_web_plugins(VizWebPluginRegistry& registry,
                                const std::vector<std::string>& ids) {
   for (const auto& id : ids) {
     if (id == "teleop") {
-      registry.add(id, "Teleop", "/plugins/teleop.js");
+      registry.add(id, [] { return std::make_unique<TeleopWebPlugin>(); });
+    } else if (id == "teleop_drone") {
+      registry.add(id, [] { return std::make_unique<TeleopDroneWebPlugin>(); });
     } else if (id == "diagnostics") {
       registry.add(id, [] { return std::make_unique<DiagnosticsWebPlugin>(); });
     } else if (id == "apps") {

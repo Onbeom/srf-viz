@@ -11,6 +11,7 @@
 #include <QWidget>
 
 #include <array>
+#include <cstdint>
 #include <deque>
 #include <tuple>
 #include <map>
@@ -60,6 +61,14 @@ class SceneView : public QWidget {
   [[nodiscard]] double teleop_scale() const { return teleop_scale_; }
   void set_tool(const std::string& tool);
   void set_waypoints(const std::vector<std::tuple<double, double, double>>& waypoints);
+  // 주행 목표 표식 (map 좌표, 높이 · 방향 포함). draft = 3D 에서 놓기만 하고 아직 안 보낸 목표:
+  //   goal 도구로 누르고 끌기 = 로봇의 지금 높이에 놓기 + 방향, 표식 끌기 = 옮기기 (Shift 높이 · Ctrl 방향), Enter = goal_send_requested
+  struct GoalMarker {
+    double x = 0.0, y = 0.0, z = 0.0, yaw = 0.0;
+    bool draft = false;
+  };
+  void set_goal(std::optional<GoalMarker> goal);
+  [[nodiscard]] const std::optional<GoalMarker>& goal() const { return goal_; }
   [[nodiscard]] std::string tool() const { return tool_; }
   void reset_camera();
   void fixed_frame_changed();
@@ -74,6 +83,8 @@ class SceneView : public QWidget {
   void teleop_scale_changed(double scale);
   void tool_changed(QString tool);
   void tool_pose(double x, double y, double yaw);
+  void goal_draft_changed();
+  void goal_send_requested();
   void moveit_target_dragged(double x, double y, double z);
   void moveit_pitch_dragged(double degrees);
   void moveit_drag_finished();
@@ -131,6 +142,14 @@ class SceneView : public QWidget {
   void draw_hud(QPainter& painter) const;
   void draw_tool_preview(QPainter& painter) const;
   void draw_waypoints(QPainter& painter) const;
+  void draw_goal(QPainter& painter) const;
+  [[nodiscard]] std::optional<srf_engine::msgs::Transform> map_in_fixed() const;
+  struct VoxelCache {  // 받은 장마다 한 번 푼 점 · 색
+    std::shared_ptr<const srf_engine::msgs::PointCloud2> cloud;
+    std::vector<std::array<float, 3>> points;
+    std::vector<std::array<std::uint8_t, 3>> colors;
+  };
+  void draw_voxels(QPainter& painter, const std::shared_ptr<const srf_engine::msgs::PointCloud2>& cloud, VoxelCache& cache) const;
   void draw_arm_preview(QPainter& painter) const;
 
   void draw_line(QPainter& painter, const QVector3D& a, const QVector3D& b, const QColor& color,
@@ -175,6 +194,10 @@ class SceneView : public QWidget {
   double teleop_scale_ = 1.0;
   std::string tool_;
   std::vector<std::tuple<double, double, double>> waypoints_;
+  std::optional<GoalMarker> goal_;
+  char goal_drag_ = 0;  // 표식을 끄는 중: 'p' 자리 · 'z' 높이 · 'y' 방향
+  mutable VoxelCache global_voxels_;
+  mutable VoxelCache local_voxels_;
   ArmPreview arm_preview_;
   bool moveit_interactive_ = false;
   bool moveit_dragging_ = false;

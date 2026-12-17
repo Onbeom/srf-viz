@@ -1,12 +1,15 @@
 import { button, buttonRow, row } from './util.js';
 
-export function init(host) {
-  const body = host.addPanel('Teleop');
+// 바퀴 로봇: 앞뒤 (linear.x) · 회전 (angular.z). 드론 (teleop_drone.js) 은 같은 패널에 옆 (linear.y) · 위아래 (linear.z) 를 더한다
+export function init(host) { buildTeleop(host, 'Teleop', false); }
+
+export function buildTeleop(host, title, drone) {
+  const body = host.addPanel(title);
   const speed = row(body, 'speed');
   const linearInput = document.createElement('input');
   linearInput.type = 'range';
   linearInput.min = '0.05';
-  linearInput.max = '0.30';
+  linearInput.max = drone ? '1.00' : '0.30';  // 드론은 1.0 m/s 까지 (터틀봇 한계 0.30)
   linearInput.step = '0.01';
   linearInput.value = '0.18';
   const angularInput = document.createElement('input');
@@ -32,6 +35,12 @@ export function init(host) {
     angularValue.textContent = `${angular.toFixed(2)} rad/s`;
     host.setTeleopSpeed(linear, angular);
   };
+  host.onTeleopSpeed?.((linear, angular) => {  // 키보드 Q/Z
+    linearInput.value = String(linear);
+    angularInput.value = String(angular);
+    linearValue.textContent = `${linear.toFixed(2)} m/s`;
+    angularValue.textContent = `${angular.toFixed(2)} rad/s`;
+  });
   linearInput.addEventListener('input', syncSpeed);
   angularInput.addEventListener('input', syncSpeed);
   syncSpeed();
@@ -40,11 +49,15 @@ export function init(host) {
   let timer = null;
   let linear = 0;
   let angular = 0;
+  let lateral = 0;
+  let vertical = 0;
 
-  function send() { host.sendTwist('cmd_vel_teleop', linear, angular); }
-  function start(nextLinear, nextAngular) {
+  function send() { host.sendTwist('cmd_vel_teleop', linear, angular, lateral, vertical); }
+  function start(nextLinear, nextAngular, nextLateral = 0, nextVertical = 0) {
     linear = nextLinear;
     angular = nextAngular;
+    lateral = nextLateral;
+    vertical = nextVertical;
     if (timer) clearInterval(timer);
     send();
     timer = setInterval(send, 50);
@@ -54,6 +67,8 @@ export function init(host) {
     timer = null;
     linear = 0;
     angular = 0;
+    lateral = 0;
+    vertical = 0;
     host.sendTwist('cmd_vel_teleop', 0, 0);
   }
   // 누르고 있던 게 아니면 0 을 보내지 않는다: 아무 데나 클릭할 때마다 teleop(twist_mux 우선순위 100) 0 이 나가 주행이 0.5 s 씩 멈췄다
@@ -71,11 +86,11 @@ export function init(host) {
   back.remove();
   body.append(forward, layout, back);
 
-  function bind(node, linearValue, angularValue) {
+  function bind(node, linearValue, angularValue, lateralValue = () => 0, verticalValue = () => 0) {
     node.addEventListener('pointerdown', (event) => {
       event.preventDefault();
       node.setPointerCapture(event.pointerId);
-      start(linearValue(), angularValue());
+      start(linearValue(), angularValue(), lateralValue(), verticalValue());
     });
     node.addEventListener('pointerup', release);
     node.addEventListener('pointercancel', release);
@@ -88,6 +103,21 @@ export function init(host) {
   bind(back, () => -Number(linearInput.value) * 0.65, () => 0);
   bind(left, () => 0, () => Number(angularInput.value));
   bind(right, () => 0, () => -Number(angularInput.value));
+  if (drone) {
+    // 옆 (U/O) · 위아래 (I/K): 키보드와 같은 글자를 버튼에 적는다
+    const extra = document.createElement('div');
+    extra.className = 'btn-row';
+    const strafeLeft = button(extra, '⇠ 옆 (U)', () => {});
+    const up = button(extra, '⇡ 위 (I)', () => {});
+    const down = button(extra, '⇣ 아래 (K)', () => {});
+    const strafeRight = button(extra, '옆 ⇢ (O)', () => {});
+    body.append(extra);
+    const speed = () => Number(linearInput.value);
+    bind(strafeLeft, () => 0, () => 0, speed, () => 0);
+    bind(strafeRight, () => 0, () => 0, () => -speed(), () => 0);
+    bind(up, () => 0, () => 0, () => 0, speed);
+    bind(down, () => 0, () => 0, () => 0, () => -speed());
+  }
 
   // 포인터 업이 버튼 밖에서 발생해도 반드시 정지한다. (버튼이 눌린 채
   // timer가 계속 도는 것을 막는 안전장치)

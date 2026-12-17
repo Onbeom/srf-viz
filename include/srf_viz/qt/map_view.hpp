@@ -8,6 +8,7 @@
 #include <QWidget>
 
 #include <memory>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -29,6 +30,7 @@ class MapView2D final : public QWidget {
   void fit_map();
   void set_tool(const std::string& tool);
   void set_waypoints(const std::vector<std::tuple<double, double, double>>& waypoints);
+  void set_goal(std::optional<std::tuple<double, double, double>> goal);  // 보낸 주행 목표 (map 좌표 x · y · yaw): 십자 + 도착 방향 화살표
   void set_show_tf(bool show);
   void set_show_odom(bool show);
   void set_show_filtered(bool show);
@@ -83,6 +85,7 @@ class MapView2D final : public QWidget {
   QPointF tool_start_map_;
   QPointF tool_current_map_;
   std::vector<std::tuple<double, double, double>> waypoints_;
+  std::optional<std::tuple<double, double, double>> goal_;
   QHash<int, int> key_codes_;
   bool show_tf_ = false;
   bool show_odom_ = false;

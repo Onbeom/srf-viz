@@ -219,7 +219,7 @@ include/srf_viz/qt/     Qt viewer public headers (srf_viz::qt, srf_viz::qt_plugi
 include/srf_viz/web/    web viewer gateway headers (srf_viz::web)
 include/srf_viz/tui/    terminal viewer headers (srf_viz::tui, srf_viz::tui_plugins)
 src/qt/  src/web/  src/tui/      implementation and the stand-alone viewer executables (main.cpp); built-in panels/tabs in src/qt/plugins/, src/tui/plugins/
-plugins/<name>/                 plugins with a panel in every viewer: qt/, tui/, web/ (+ shared model); now plugins/diagnostics/
+plugins/<name>/                 plugins with a panel in every viewer: qt/, tui/, web/ (+ shared model); now plugins/teleop/, plugins/teleop_drone/ (web only), plugins/diagnostics/, plugins/apps/
 www/                    web viewer page: index.html, app.js (host API), style.css, plugins/*.js, vendor/
 tests/                  unit tests
 docs/                   qt-plugins.md · web.md · tui.md · images/

@@ -4,7 +4,7 @@
 
 #include "apps_qt_plugin.hpp"         // plugins/apps/qt
 #include "diagnostics_qt_plugin.hpp"  // plugins/diagnostics/qt
-#include "srf_viz/qt/plugins/teleop_plugin.hpp"
+#include "teleop_qt_plugin.hpp"       // plugins/teleop/qt
 
 namespace srf_viz::qt {
 

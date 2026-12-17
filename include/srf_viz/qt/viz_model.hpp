@@ -50,6 +50,9 @@ class VizModel {
   [[nodiscard]] std::shared_ptr<const srf_engine::msgs::OccupancyGrid> map() const;
   [[nodiscard]] std::shared_ptr<const srf_engine::msgs::OccupancyGrid> global_costmap() const;
   [[nodiscard]] std::shared_ptr<const srf_engine::msgs::OccupancyGrid> local_costmap() const;
+  // 높이 층 costmap (voxel_layer 가 있을 때만 온다): 비용 있는 칸마다 색 점
+  [[nodiscard]] std::shared_ptr<const srf_engine::msgs::PointCloud2> global_costmap_voxels() const;
+  [[nodiscard]] std::shared_ptr<const srf_engine::msgs::PointCloud2> local_costmap_voxels() const;
   [[nodiscard]] std::shared_ptr<const srf_engine::msgs::Path> plan() const;
   [[nodiscard]] std::shared_ptr<const srf_engine::msgs::Path> local_plan() const;
   [[nodiscard]] std::shared_ptr<const srf_engine::msgs::DiagnosticArray> diagnostics() const;
@@ -138,6 +141,8 @@ class VizModel {
   std::shared_ptr<const srf_engine::msgs::OccupancyGrid> map_;
   std::shared_ptr<const srf_engine::msgs::OccupancyGrid> global_costmap_;
   std::shared_ptr<const srf_engine::msgs::OccupancyGrid> local_costmap_;
+  std::shared_ptr<const srf_engine::msgs::PointCloud2> global_costmap_voxels_;
+  std::shared_ptr<const srf_engine::msgs::PointCloud2> local_costmap_voxels_;
   std::shared_ptr<const srf_engine::msgs::Path> plan_;
   std::shared_ptr<const srf_engine::msgs::Path> local_plan_;
   std::shared_ptr<const srf_engine::msgs::DiagnosticArray> diagnostics_;

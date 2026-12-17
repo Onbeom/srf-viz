@@ -66,6 +66,9 @@ int main() {
   assert((registry.ids() == std::vector<std::string>{"diagnostics", "teleop", "probe"}));
   assert(registry.create("teleop")->info().module == "/plugins/drive.js");
   assert(registry.create("nope") == nullptr);
+  VizWebPluginRegistry drone;
+  register_web_plugins(drone, {"teleop_drone"});
+  assert(drone.create("teleop_drone")->info().module == "/plugins/teleop_drone.js");
 
   std::vector<std::unique_ptr<IVizWebPlugin>> plugins;
   plugins.push_back(registry.create("diagnostics"));

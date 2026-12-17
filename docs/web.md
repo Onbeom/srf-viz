@@ -71,8 +71,10 @@ Unknown arguments are an error. Unlike the `srf` command, it does not read the `
 |---|---|---|
 | Drag | Pan | Left: rotate, right/Shift: pan |
 | Wheel | Zoom | Zoom |
-| Click | Goes to the plugin map tool that is active (srf-nav: goal, 2D Pose, waypoints when a mode is selected in Navigation) | — |
+| Click | Goes to the plugin map tool that is active (srf-nav: goal, Initialpose Estimate, waypoints when a mode is selected in Navigation) | — |
 | `W/A/S/D` | Drive (`cmd_vel_teleop`) | 〃 |
+| `F` | Toggle follow robot | 〃 |
+| `Q` / `Z` | Drive speed ×1.25 / ÷1.25 (Teleop sliders follow) | 〃 |
 
 The current tab, Displays and follow state are kept in the URL (`?view=map&tab=navigation&displays=grid,map,…&follow=1`), so they survive a reload.
 
@@ -81,12 +83,13 @@ The current tab, Displays and follow state are kept in the URL (`?view=map&tab=n
 | id | Tab | What it does | Topics / RPC used |
 |---|---|---|---|
 | `teleop` | Teleop | Direction buttons and STOP, speed sliders (0.05–0.30 m/s, 0.3–1.8 rad/s). Same speed as keyboard WASD | publishes `cmd_vel_teleop` |
+| `teleop_drone` | Teleop (drone) | The `teleop` panel plus sideways (`linear.y`) and up/down (`linear.z`) buttons; keyboard adds U/O (sideways) · I/K (up/down). Pick this instead of `teleop` for flying robots | publishes `cmd_vel_teleop` |
 | `diagnostics` | Diagnostics | Overall state and the grouped statuses of `diagnostic_aggregator`, or `diagnostics` gathered per name when none runs; entries open to their values ([plugins/diagnostics](../plugins/diagnostics)) | `diagnostics`, `diagnostics_agg`, `diagnostics_toplevel_state` |
 | `resources` | Resources | Machine status and the web terminal — moved to [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent)'s `viz/web` (`srf_system_agent::viz::register_web_plugins(registry, {"resources"})`, target `srf_system_agent::viz_web`); it adds the `system/*` RPCs and the `system/terminal/out` topic | |
 | `markers` | `지도 마커 · 구역` (Map markers · zones) | Place, draw, edit and save markers and zones — moved to [srf-map](https://github.com/dooboostore-robotics/srf-map)'s `viz/web` (`srf_map::viz::register_web_plugins(registry, {"markers"})`, target `srf_map::viz_web`); it adds the `markers/upsert`·`remove`·`save` RPCs | |
 | `scheduler` | `스케줄` (Schedule) | Action goals at set times, like crontab — moved to [srf-scheduler](https://github.com/dooboostore-robotics/srf-scheduler)'s `viz/web` (`srf_scheduler::viz::register_web_plugins(registry, {"scheduler"})`, target `srf_scheduler::viz_web`); it adds the `scheduler/call` RPC and the `scheduler/status` topic | |
 
-- The navigation and map panels (`slam`, `navigation`, `mapeditor`) and their RPCs (`nav/*`, `map/*`) are web plugins of [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins): a project gateway adds them with `srf_nav::viz::register_web_plugins(registry, {"slam", "navigation"})`. `navigation` also draws the costmaps, plan, goal and waypoints and owns map clicks (goal, 2D Pose, waypoints).
+- The navigation and map panels (`slam`, `navigation`, `mapeditor`) and their RPCs (`nav/*`, `map/*`) are web plugins of [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins): a project gateway adds them with `srf_nav::viz::register_web_plugins(registry, {"slam", "navigation"})`. `navigation` also draws the costmaps, plan, goal and waypoints and owns map clicks (goal, Initialpose Estimate, waypoints).
 - The core draws only the grid. The other map layers are display plugins of the libraries that own the data (no panel, so no tab): `map` — [srf-map](https://github.com/dooboostore-robotics/srf-map) (`srf_map::viz::register_web_plugins(registry, {"map"})`), `tf` — [srf-tf](https://github.com/dooboostore-robotics/srf-tf) (TF axes, URDF robot model), `odometry` — [srf-localization](https://github.com/dooboostore-robotics/srf-localization) (odom, filtered, trail), and the laser scan in lds03-srf's `lds03` panel.
 - `srf_viz_web` enables `teleop, diagnostics`; a project gateway adds `map` / `markers`, `tf`, `odometry`, `scheduler` … from the libraries.
 - If a plugin creates no panels, its tab disappears.
@@ -221,7 +224,8 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 | `addView({id, title})` → `{tab, panel, activate()}` | New view tab in the center (next to 2D / 3D) |
 | `addOverlay({key, label, color, visible, tool, order, order3d, bounds(), draw2d(ctx, {worldToScreen, screenToWorld, scale, view, width, height}), draw3d(ctx, {project3d, camera, width, height})})` → dispose function | Draw over the 2D and 3D map. `key` adds a Displays toggle (`tool`: a button above the map too); a key with no draw is a plain toggle others read via `settings`. Smaller `order` draws first (map 10, costmaps 20, plan 30, scan 40, TF 45, odom 46, goal 50, default 60, robot 80). `bounds()` → `{minX, minY, maxX, maxY}` is what `Fit` fits |
 | `captureMapClick(cb)` | Receive left clicks on the 2D map as `cb({x, y}, event)`; `null` releases |
-| `addMapTool({active(), down(world, e), move(world, e), up(world, e), cancel()})` → dispose function | Press-drag-release on the 2D map while `active()` is true (srf-nav goal / 2D Pose / waypoints) |
+| `addMapTool({active(), down(world, e), move(world, e), up(world, e), cancel()})` → dispose function | Press-drag-release on the 2D map while `active()` is true (srf-nav goal / Initialpose Estimate / waypoints) |
+| `add3dTool({active(), down(pointer, e) → bool, move(pointer, e), up(pointer, e), cancel()})` → dispose function | Press-drag-release on the 3D view: a tool whose `down` returns true takes the drag (otherwise orbit / pan). `pointer` = `{x, y, onPlane(z) → {x, y} \| null, heightAt(x, y) → z \| null}` (srf-nav 3D goal) |
 | `onTopic(name, cb, {kind, qos}?)` → dispose function | Receive a topic. Called once immediately if a last value exists |
 | `latest(name)` | Last value of a topic |
 | `registerTopic({name, kind, qos, source, subscribe})`, `subscribeTopic(name)`, `unsubscribeTopic(name)`, `refreshTopics()` | Manage gateway topics |

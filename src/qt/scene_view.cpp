@@ -31,6 +31,7 @@
 #include <set>
 #include <utility>
 
+#include "srf_engine/cloud_io.hpp"
 #include "srf_engine/math.hpp"
 
 namespace srf_viz::qt {
@@ -1020,7 +1021,8 @@ void SceneView::draw_path(QPainter& painter, const std::shared_ptr<const srf_eng
   for (const auto& pose : path->poses) {
     const srf_engine::msgs::Transform local = transform_of(pose.pose);
     const srf_engine::msgs::Transform composed = srf_engine::math::compose(frame_transform->transform, local);
-    const QVector3D point(static_cast<float>(composed.translation.x), static_cast<float>(composed.translation.y), 0.03F);
+    const QVector3D point(static_cast<float>(composed.translation.x), static_cast<float>(composed.translation.y),
+                          static_cast<float>(composed.translation.z) + 0.03F);  // 높이 있는 경로 (드론) 는 그 높이에
     const Projected projected = project(point);
     if (projected.visible) {
       polyline << projected.point;
@@ -1169,9 +1171,10 @@ void SceneView::draw_hud(QPainter& painter) const {
   QString pose_text = "robot: TF 없음";
   if (pose) {
     const auto yaw = srf_engine::math::to_rpy(pose->pose.orientation).yaw;
-    pose_text = QString("pose: x=%1 y=%2 yaw=%3°")
+    pose_text = QString("pose: x=%1 y=%2 z=%3 yaw=%4°")
                     .arg(pose->pose.position.x, 0, 'f', 2)
                     .arg(pose->pose.position.y, 0, 'f', 2)
+                    .arg((model_.pose_in_fixed("base_link").value_or(*pose)).pose.position.z, 0, 'f', 2)  // 높이는 몸 (base_link) — base_footprint 는 바닥이다
                     .arg(yaw * 180.0 / kPi, 0, 'f', 0);
   }
   QStringList lines;
@@ -1215,9 +1218,11 @@ void SceneView::paintEvent(QPaintEvent* event) {
   draw_map(painter);
   if (enabled("global_costmap")) {
     draw_costmap(painter, model_.global_costmap(), global_costmap_image_, global_costmap_cached_, "global costmap");
+    draw_voxels(painter, model_.global_costmap_voxels(), global_voxels_);
   }
   if (enabled("local_costmap")) {
     draw_costmap(painter, model_.local_costmap(), local_costmap_image_, local_costmap_cached_, "local costmap");
+    draw_voxels(painter, model_.local_costmap_voxels(), local_voxels_);
   }
   if (enabled("plan")) {
     draw_path(painter, model_.plan(), QColor(80, 235, 130, 230));
@@ -1244,6 +1249,7 @@ void SceneView::paintEvent(QPaintEvent* event) {
   }
   draw_odometry_arrows(painter);
   draw_waypoints(painter);
+  draw_goal(painter);
   draw_tool_preview(painter);
   draw_logs(painter);
 
@@ -1255,6 +1261,83 @@ void SceneView::paintEvent(QPaintEvent* event) {
     fps_clock_.restart();
   }
   draw_hud(painter);
+}
+
+void SceneView::set_goal(std::optional<GoalMarker> goal) {
+  goal_ = goal;
+  goal_drag_ = 0;
+  emit goal_draft_changed();
+  update();
+}
+
+std::optional<srf_engine::msgs::Transform> SceneView::map_in_fixed() const {
+  if (model_.fixed_frame() == "map") {
+    return srf_engine::math::kIdentity;
+  }
+  if (const auto transform = model_.transform_in_fixed("map")) {
+    return transform->transform;
+  }
+  return std::nullopt;
+}
+
+// 주행 목표: 그 높이에 점 (높이 없는 목표는 0.5 m 에 보인다), 바닥까지 기둥, 도착 방향 화살표. 아직 안 보낸 목표는 주황
+void SceneView::draw_goal(QPainter& painter) const {
+  const auto map = map_in_fixed();
+  if (!goal_ || !map) {
+    return;
+  }
+  const srf_engine::msgs::Vector3 p = srf_engine::math::apply(*map, srf_engine::msgs::Vector3{goal_->x, goal_->y, goal_->z > 0.01 ? goal_->z : 0.5});
+  const double yaw = goal_->yaw + srf_engine::math::yaw_of(map->rotation);
+  const QColor color = goal_->draft ? QColor(255, 179, 107) : QColor(84, 209, 140);
+  const auto at = [&](double forward, double side) {
+    return QVector3D(static_cast<float>(p.x + std::cos(yaw) * forward - std::sin(yaw) * side),
+                     static_cast<float>(p.y + std::sin(yaw) * forward + std::cos(yaw) * side), static_cast<float>(p.z));
+  };
+  const QVector3D top = at(0.0, 0.0);
+  draw_line(painter, QVector3D(top.x(), top.y(), 0.0F), top, color, 2.0);
+  draw_line(painter, top, at(0.6, 0.0), color, 3.0);
+  draw_line(painter, at(0.6, 0.0), at(0.48, 0.07), color, 3.0);
+  draw_line(painter, at(0.6, 0.0), at(0.48, -0.07), color, 3.0);
+  if (const Projected dot = project(top); dot.visible) {
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.drawEllipse(dot.point, goal_->draft ? 6.0 : 4.0, goal_->draft ? 6.0 : 4.0);
+    painter.setBrush(Qt::NoBrush);
+  }
+  draw_label(painter, top, QString("%1 m%2").arg(goal_->z, 0, 'f', 2).arg(goal_->draft ? QString::fromUtf8(" · [이동] = 보내기") : QString()),
+             QColor(201, 212, 227));
+}
+
+// 높이 층 costmap (<name>/costmap_voxels): 그 높이에 색 점.
+// shortcut: CPU (QPainter) 로 점마다 투영한다, 점이 많아 느려지면 OpenGL 로 옮긴다
+void SceneView::draw_voxels(QPainter& painter, const std::shared_ptr<const srf_engine::msgs::PointCloud2>& cloud, VoxelCache& cache) const {
+  if (!cloud) {
+    return;
+  }
+  if (cloud != cache.cloud) {
+    cache.cloud = cloud;
+    cache.points.clear();
+    cache.colors.clear();
+    (void)srf_engine::read_cloud(*cloud, cache.points, cache.colors);
+  }
+  const auto frame = model_.transform_in_fixed(cloud->header.frame_id);
+  if (!frame) {
+    return;
+  }
+  std::map<QRgb, QList<QPointF>> buckets;  // 같은 색끼리 한 번에 (채널마다 위 4 비트)
+  for (std::size_t index = 0; index < cache.points.size(); ++index) {
+    const auto& point = cache.points[index];
+    const srf_engine::msgs::Vector3 fixed = srf_engine::math::apply(frame->transform, srf_engine::msgs::Vector3{point[0], point[1], point[2]});
+    const Projected projected = project(QVector3D(static_cast<float>(fixed.x), static_cast<float>(fixed.y), static_cast<float>(fixed.z)));
+    if (projected.visible) {
+      const auto& color = cache.colors[index];
+      buckets[qRgb(color[0] & 0xF0, color[1] & 0xF0, color[2] & 0xF0)] << projected.point;
+    }
+  }
+  for (const auto& [rgb, points] : buckets) {
+    painter.setPen(QPen(QColor(rgb), 3.0));
+    painter.drawPoints(points.constData(), static_cast<int>(points.size()));
+  }
 }
 
 void SceneView::draw_waypoints(QPainter& painter) const {
@@ -1449,7 +1532,31 @@ void SceneView::mousePressEvent(QMouseEvent* event) {
       }
     }
   }
-  if (event->button() == Qt::LeftButton && !tool_.empty()) {
+  if (const auto map = map_in_fixed(); map && event->button() == Qt::LeftButton && (goal_ || tool_ == "goal")) {
+    if (goal_) {  // 표식을 잡았다: 옮기기 · Shift 높이 · Ctrl 방향
+      const srf_engine::msgs::Vector3 p = srf_engine::math::apply(*map, srf_engine::msgs::Vector3{goal_->x, goal_->y, goal_->z > 0.01 ? goal_->z : 0.5});
+      const Projected mark = project(QVector3D(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)));
+      if (mark.visible && std::hypot(mark.point.x() - event->position().x(), mark.point.y() - event->position().y()) < 14.0) {
+        goal_drag_ = (event->modifiers() & Qt::ShiftModifier) != 0 ? 'z' : (event->modifiers() & Qt::ControlModifier) != 0 ? 'y' : 'p';
+        goal_->draft = true;
+        emit goal_draft_changed();
+        update();
+        return;
+      }
+    }
+    if (tool_ == "goal" && !(goal_ && goal_->draft)) {  // 누른 곳 = 로봇의 지금 높이 평면 위의 자리, 끌면 방향. 놓아 둔 목표가 있으면 표식만 잡힌다
+      const auto robot = model_.pose_in_fixed("base_link");  // 몸의 높이 (base_footprint 는 바닥이다)
+      if (const auto at = screen_to_plane(last_mouse_, robot ? static_cast<float>(robot->pose.position.z) : 0.0F)) {
+        const srf_engine::msgs::Vector3 m = srf_engine::math::apply(srf_engine::math::inverse(*map), srf_engine::msgs::Vector3{at->x(), at->y(), at->z()});
+        goal_ = GoalMarker{m.x, m.y, std::max(0.0, m.z), 0.0, true};
+        goal_drag_ = 'y';
+        emit goal_draft_changed();
+        update();
+        return;
+      }
+    }
+  }
+  if (event->button() == Qt::LeftButton && !tool_.empty() && tool_ != "goal") {
     tool_dragging_ = true;
     tool_start_ = last_mouse_;
     tool_start_ground_ = screen_to_ground(tool_start_);
@@ -1501,6 +1608,28 @@ void SceneView::mouseMoveEvent(QMouseEvent* event) {
     emit moveit_target_dragged(target.x, target.y, target.z);
     return;
   }
+  if (goal_drag_ != 0 && goal_) {
+    const auto map = map_in_fixed();
+    if (!map) {
+      return;
+    }
+    if (goal_drag_ == 'z') {
+      goal_->z = std::clamp(goal_->z - static_cast<double>(delta.y()) * camera_.distance * 0.0015, 0.0, 10.0);
+    } else {
+      const srf_engine::msgs::Vector3 p = srf_engine::math::apply(*map, srf_engine::msgs::Vector3{goal_->x, goal_->y, goal_->z > 0.01 ? goal_->z : 0.5});
+      if (const auto at = screen_to_plane(current, static_cast<float>(p.z))) {
+        const srf_engine::msgs::Vector3 m = srf_engine::math::apply(srf_engine::math::inverse(*map), srf_engine::msgs::Vector3{at->x(), at->y(), at->z()});
+        if (goal_drag_ == 'p') {
+          goal_->x = m.x;
+          goal_->y = m.y;
+        } else if (std::hypot(m.x - goal_->x, m.y - goal_->y) > 0.05) {
+          goal_->yaw = std::atan2(m.y - goal_->y, m.x - goal_->x);
+        }
+      }
+    }
+    update();
+    return;
+  }
   if (tool_dragging_) {
     tool_current_ground_ = screen_to_ground(current);
     update();
@@ -1528,6 +1657,11 @@ void SceneView::mouseReleaseEvent(QMouseEvent* event) {
   if (moveit_dragging_ && event->button() == Qt::LeftButton) {
     moveit_dragging_ = false;
     emit moveit_drag_finished();
+    return;
+  }
+  if (goal_drag_ != 0) {  // 놓아도 보내지 않는다: 자리 · 높이 · 방향을 맞춘 뒤 Enter (goal_send_requested) 로 보낸다
+    goal_drag_ = 0;
+    emit goal_draft_changed();
     return;
   }
   if (tool_dragging_) {
@@ -1584,6 +1718,12 @@ void SceneView::keyPressEvent(QKeyEvent* event) {
       return;
     case Qt::Key_F:
       set_follow(!follow_);
+      return;
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+      if (goal_ && goal_->draft) {
+        emit goal_send_requested();
+      }
       return;
     case Qt::Key_C:
     case Qt::Key_R:

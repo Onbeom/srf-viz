@@ -48,7 +48,7 @@ class SpeedPlugin final : public srf_viz::tui::TuiPlugin {
 ```
 
 - Subscriptions and timers created through `host.node()` are cleaned up by the core when the screen closes. Anything you create yourself (`TopicType::subscribe` etc.) must be torn down in `shutdown()`.
-- To receive keys, wrap with `ftxui::CatchEvent` or inherit `ComponentBase` and implement `OnEvent`/`OnRender` (`plugins/teleop_plugin.cpp`). Only keys the tab doesn't consume reach the global handlers (`q`, `1`–`9`).
+- To receive keys, wrap with `ftxui::CatchEvent` or inherit `ComponentBase` and implement `OnEvent`/`OnRender` (`plugins/teleop/tui/teleop_tui_plugin.cpp`). Only keys the tab doesn't consume reach the global handlers (`q`, `1`–`9`).
 - For graphics, FTXUI `canvas` (pixels via braille characters) can draw maps and scans.
 
 ### Adding to a project app

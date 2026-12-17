@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
+#include <exception>
 #include <optional>
 #include <string>
 #include <vector>
@@ -62,6 +63,11 @@ void MapView2D::set_tool(const std::string& tool) {
 
 void MapView2D::set_waypoints(const std::vector<std::tuple<double, double, double>>& waypoints) {
   waypoints_ = waypoints;
+  update();
+}
+
+void MapView2D::set_goal(std::optional<std::tuple<double, double, double>> goal) {
+  goal_ = goal;
   update();
 }
 
@@ -355,6 +361,15 @@ void MapView2D::paintEvent(QPaintEvent* event) {
     painter.drawText(point + QPointF(8.0, -8.0), QString("#%1").arg(index + 1));
   }
 
+  if (goal_) {  // 주행 목표: 십자 + 도착 방향
+    const auto& [x, y, yaw] = *goal_;
+    const QPointF point = to_screen(x, y);
+    painter.setPen(QPen(QColor(84, 209, 140), 2.0));
+    painter.drawLine(point - QPointF(7.0, 0.0), point + QPointF(7.0, 0.0));
+    painter.drawLine(point - QPointF(0.0, 7.0), point + QPointF(0.0, 7.0));
+    draw_arrow(painter, point, yaw, 22.0, QColor(84, 209, 140));
+  }
+
   // 스캔
   if (const auto scan = model_.scan()) {
     if (const auto sensor = tf("map", scan->header.frame_id)) {
@@ -499,11 +514,20 @@ void MapView2D::paintEvent(QPaintEvent* event) {
   font.setStyleHint(QFont::Monospace);
   font.setPixelSize(11);
   painter.setFont(font);
-  const QString info = QString("map %1x%2  res %3 m  zoom %4")
-                           .arg(image_.width())
-                           .arg(image_.height())
-                           .arg(resolution_, 0, 'f', 2)
-                           .arg(zoom_, 0, 'f', 1);
+  QString info = QString("map %1x%2  res %3 m  zoom %4")
+                     .arg(image_.width())
+                     .arg(image_.height())
+                     .arg(resolution_, 0, 'f', 2)
+                     .arg(zoom_, 0, 'f', 1);
+  try {  // 로봇의 지금 자리 (map → base_link)
+    const auto robot = model_.tf_buffer().lookup_transform("map", "base_link");
+    info += QString("   robot x %1 y %2 z %3 m yaw %4°")
+                .arg(robot.transform.translation.x, 0, 'f', 2)
+                .arg(robot.transform.translation.y, 0, 'f', 2)
+                .arg(robot.transform.translation.z, 0, 'f', 2)
+                .arg(srf_engine::math::yaw_of(robot.transform.rotation) * 180.0 / 3.14159265358979, 0, 'f', 0);
+  } catch (const std::exception&) {
+  }
   painter.fillRect(QRect(8, 8, painter.fontMetrics().horizontalAdvance(info) + 16, 24), QColor(8, 10, 14, 185));
   painter.drawText(16, 25, info);
 }

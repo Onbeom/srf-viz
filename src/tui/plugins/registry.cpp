@@ -3,7 +3,7 @@
 namespace srf_viz::tui {
 
 std::unique_ptr<ITuiPlugin> make_topics_plugin();
-std::unique_ptr<ITuiPlugin> make_teleop_plugin();
+std::unique_ptr<ITuiPlugin> make_teleop_plugin();       // plugins/teleop/tui
 std::unique_ptr<ITuiPlugin> make_log_plugin();
 std::unique_ptr<ITuiPlugin> make_diagnostics_plugin();  // plugins/diagnostics/tui
 std::unique_ptr<ITuiPlugin> make_apps_plugin();         // plugins/apps/tui
