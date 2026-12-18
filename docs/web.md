@@ -81,6 +81,26 @@ The top left of both views shows the robot's pose (`x y z yaw` of `base_link` in
 
 The current tab, Displays and follow state are kept in the URL (`?view=map&tab=navigation&displays=grid,map,…&follow=1`), so they survive a reload.
 
+### Multiple robots (2D 맵 / 3D 맵)
+
+When several robots connect to one gateway (each app is a robot, tagged `name(id)`), the page keeps a registry per robot: last values, TF, display switches. A project adds view tabs that draw them together (`host.addRobotView({robot: '*', mode: 'map' | '3d'})`; multi-control-ws calls them **2D 맵** / **3D 맵**).
+
+![2D 맵: robot table, floor map and markers](images/multi-robot-2d.png)
+
+| Bottom-left: **robot table** | |
+|---|---|
+| Row | One robot. First box "전체" turns the whole robot on / off in this view. The name is the command target (SLAM, Navigation, device panels, Teleop keys); a plugin can add a note under it and a button (`host.setViewRobotExtra`) |
+| Columns | One box per display, per robot: TF (+ Axes) · Scan · Points · Model · Plan · Local · Trail · Markers (only the displays that exist). The boxes are the same values as the per-robot toggles in the left Robots panel |
+| Persistence | Both the "전체" boxes (per view, by robot name) and the columns are kept in `localStorage`; a robot that connects later is on |
+
+| Bottom-right: **floor map** | |
+|---|---|
+| One map | A plugin with a map (srf-map) draws one floor map for all the robots (`host.setMapSource`): `undefined` = each robot its own map, an `origin` = that robot's live map, `'static'` = a fetched map drawn once by an overlay with `once: true`. Overlays marked `mapLayer: true` follow it |
+| Common maps | Maps with the same origin · id on two or more robots are listed first as "common" |
+| Slot | `host.addSceneControl(element)` puts a plugin's box there |
+
+![3D 맵](images/multi-robot-3d.png)
+
 ## Core plugins
 
 | id | Tab | What it does | Topics / RPC used |
@@ -234,7 +254,11 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 | `onTopic(name, cb, {kind, qos}?)` → dispose function | Receive a topic. Called once immediately if a last value exists |
 | `latest(name)` | Last value of a topic |
 | `registerTopic({name, kind, qos, source, subscribe})`, `subscribeTopic(name)`, `unsubscribeTopic(name)`, `refreshTopics()` | Manage gateway topics |
-| `rpc(method, params, timeoutMs=10000)` → `Promise` | JSON RPC (rejects on failure) |
+| `rpc(method, params, timeoutMs=10000, app?)` → `Promise` | JSON RPC (rejects on failure). `app` = a robot tag `name(id)` to call that robot instead of the focused one |
+| `robots()` · `robotLabel(origin)` · `focusRobot()` · `setFocusRobot(origin)` · `drawingRobot()` | Connected robots `{origin, name, id, visible, label}`, their display name, the command target, and the robot an overlay is being drawn for (inside `draw2d` / `draw3d`) |
+| `onTopic(name, cb, {allOrigins: true})` | `cb(message, origin)` for every robot instead of only the focused one |
+| `addRobotView({robot, mode, title})` | A view tab for one robot, or `robot: '*'` for all of them with the robot table |
+| `setMapSource(source)` · `mapSource()` · `addSceneControl(element)` · `setViewRobotExtra(fn)` | The floor map of the multi-robot views, the bottom-right box, and extra note / button per robot row (see above) |
 | `onEvent(name, cb)` → dispose function | Receive events during RPC processing |
 | `getParameters(node, names)`, `setParameters(node, params)`, `describeParameters(node, names)` | `params/get` · `params/set` · `params/describe` |
 | `sendTwist(topic, linear, angular, lateral = 0, vertical = 0)`, `sendJointState(topic, names, positions)` | Publish from the browser |

@@ -157,6 +157,10 @@ Panels: [docs/qt-plugins.md](docs/qt-plugins.md).
 
 ![Web viewer, 3D: the same robot with its URDF mesh, TF and map points](docs/images/web-3d.jpg)
 
+**Several robots in one viewer**: robots tagged `name(id)` get their own state, panels follow the focused robot, and the **2D 맵 / 3D 맵** views draw all of them over one floor map with a per-robot table of displays (TF · Scan · Points · Model · Plan · Local · Trail · Markers) — see [docs/web.md](docs/web.md#multiple-robots-2d-맵--3d-맵) and [multi-control-ws](https://github.com/dooboostore-robotics/srf-examples/tree/main/multi-control-ws).
+
+![Web viewer, two robots on one floor map with a per-robot display table](docs/images/multi-robot-2d.png)
+
 3D points (map, 3D map surface, point clouds) are drawn with WebGL on the GPU, falling back to Canvas 2D. Pick the `teleop` panel for wheeled robots, `teleop_drone` for flying ones (web only: sideways `U`/`O`, up/down `I`/`K`).
 
 A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON RPC over WebSocket; every panel is a JS plugin (`www/plugins/*.js`) with a C++ side, `srf_viz::web::VizWebPlugin`, whose `configure()` adds the topics, RPCs and static folder the panel needs — the same shape as the Qt and terminal plugins. Details: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).

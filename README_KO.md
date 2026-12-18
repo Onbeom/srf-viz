@@ -157,6 +157,10 @@ costmap 표시를 켜면 `<global|local>_costmap/costmap_voxels`(`PointCloud2`)�
 
 ![웹 뷰어 3D: 같은 로봇의 URDF mesh, TF, 지도 점](docs/images/web-3d.jpg)
 
+**로봇 여러 대를 한 뷰어에서**: `이름(id)` 꼬리표가 붙은 로봇마다 상태를 따로 들고, 패널은 고른 로봇을 따라가며, **2D 맵 / 3D 맵** 화면은 모든 로봇을 지도 하나 위에 그린다. 왼쪽 아래 로봇 표에서 로봇마다 TF · Scan · Points · 모델 · Plan · Local · Trail · 마커를 따로 켜고 끈다 — [docs/web.md](docs/web.md#multiple-robots-2d-맵--3d-맵), [multi-control-ws](https://github.com/dooboostore-robotics/srf-examples/tree/main/multi-control-ws).
+
+![웹 뷰어: 지도 하나 위의 두 로봇과 로봇별 표시 표](docs/images/multi-robot-2d.png)
+
 웹의 3D 점(지도, 3D 지도 표면, 포인트 클라우드)은 WebGL(GPU)로 그리고, WebGL 이 없으면 Canvas 2D 로 그린다. 바퀴 로봇은 `teleop`, 나는 로봇은 `teleop_drone`(웹에만 있음: 옆 `U`/`O`, 위아래 `I`/`K`) 패널을 고른다.
 
 작은 C++ gateway(Qt 없음)가 페이지를 서비스하고, topic·명령·JSON RPC 를 WebSocket 으로 중계한다. 모든 패널은 JS plugin(`www/plugins/*.js`)이고 C++ 쪽 짝인 `srf_viz::web::VizWebPlugin` 이 있다. 이 클래스의 `configure()` 가 패널에 필요한 topic, RPC, static 폴더를 추가한다 — Qt plugin, 터미널 plugin 과 같은 구조다. 자세한 내용: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
