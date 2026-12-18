@@ -64,8 +64,44 @@ int diagnostics_view_failures() {
 
 }  // namespace
 
+// 로봇 둘이 같은 이름 ("opencr") 으로 낸 진단이 섞이지 않는다 — 보낸 App 이름이 앞에 붙는다
+int diagnostics_per_robot_failures() {
+  const auto options = [](const std::string& name, std::uint16_t server) {
+    srf_engine::Context::Options o;
+    o.network.name = name;
+    o.network.host = "127.0.0.1";
+    o.network.port = 0;
+    if (server != 0) o.network.add_server("127.0.0.1", server);
+    return o;
+  };
+  srf_engine::Context viz(options("diagviz", 0));
+  srf_engine::Node viewer(viz, "viewer", {{"node_diagnostics_period", 0.0}});
+  srf_viz::DiagnosticsView view(viewer);
+  const auto port = viz.peer_network()->port();
+  srf_engine::Context a(options("diagbot_a", port)), b(options("diagbot_b", port));
+  srf_engine::Node na(a, "n", {{"node_diagnostics_period", 0.0}}), nb(b, "n", {{"node_diagnostics_period", 0.0}});
+  srf_engine::msgs::DiagnosticArray array;
+  array.status.push_back({0, "opencr", "ok", "", {}});
+  std::size_t rows = 0;
+  for (int i = 0; i < 100 && rows < 2; ++i) {
+    na.publish("diagnostics", array);
+    nb.publish("diagnostics", array);
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    rows = view.snapshot().rows.size();
+  }
+  const auto snapshot = view.snapshot();
+  const bool ok = snapshot.rows.size() == 2 && snapshot.rows[0].name == "[diagbot_a] opencr" &&
+                  snapshot.rows[1].name == "[diagbot_b] opencr";
+  if (!ok) {
+    for (const auto& row : snapshot.rows) std::printf("row: %s\n", row.name.c_str());
+    std::printf("FAIL diagnostics_view: per-robot rows\n");
+  }
+  return ok ? 0 : 1;
+}
+
 int main() {
   if (diagnostics_view_failures() != 0) return 1;
+  if (diagnostics_per_robot_failures() != 0) return 1;
   const auto lines = pretty_json(R"({"a":1,"b":{"c":[1,2,3],"d":"x,]{"},"e":[{"f":2}],"g":{}})", 100);
   const std::vector<std::string> expected = {
       "{", "  \"a\": 1,", "  \"b\": {", "    \"c\": [1, 2, 3],", "    \"d\": \"x,]{\"", "  },",

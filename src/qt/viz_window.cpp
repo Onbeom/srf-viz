@@ -173,6 +173,40 @@ VizWindow::VizWindow(srf_engine::Context& context, QWidget* parent) : QMainWindo
     apply_panes();
   }
 
+  // 로봇 여럿: 붙은 로봇 상태 (● 이름) 와 보는 로봇 고르기 — 웹 viz 의 머리 배지 · 로봇 뷰와 같다. 로봇이 없으면 숨는다
+  {
+    auto* robots_label = new QLabel(this);
+    auto* focus_box = new QComboBox(this);
+    focus_box->setObjectName("focusRobotBox");
+    focus_box->setToolTip("보는 로봇: 지도 · 3D · TF 를 이 로봇 것만 보이고, initialpose · 목표 · 서비스도 이 로봇에게 보낸다");
+    focus_box->addItem("모든 로봇", QString());
+    statusBar()->addPermanentWidget(robots_label);
+    statusBar()->addPermanentWidget(focus_box);
+    connect(focus_box, &QComboBox::currentIndexChanged, this, [this, focus_box](int index) {
+      model_.set_focus_robot(focus_box->itemData(index).toString().toStdString());
+    });
+    const auto refresh = [this, robots_label, focus_box] {
+      const auto names = model_.robots();
+      const auto focus = QString::fromStdString(model_.focus_robot());
+      QStringList chips;
+      for (const auto& name : names) {
+        const auto text = QString::fromStdString(name);
+        chips << QString("<span style='color:#6ee6a5'>●</span> %1%2").arg(text, text == focus ? " (보는 중)" : "");
+        if (focus_box->findData(text) < 0) focus_box->addItem(text, text);
+      }
+      if (!focus.isEmpty() && std::find(names.begin(), names.end(), focus.toStdString()) == names.end()) {
+        chips << QString("<span style='color:#e6a15a'>●</span> %1 (끊김 · 보는 중)").arg(focus);
+      }
+      robots_label->setText(chips.join("  "));
+      robots_label->setVisible(!chips.isEmpty());
+      focus_box->setVisible(focus_box->count() > 1);
+    };
+    auto* robots_timer = new QTimer(this);
+    connect(robots_timer, &QTimer::timeout, this, refresh);
+    robots_timer->start(1000);
+    refresh();
+  }
+
   connect(scene_, &SceneView::follow_changed, this, [this](bool follow) {
     if (auto* box = findChild<QCheckBox*>("followBox"); box != nullptr && box->isChecked() != follow) {
       const QSignalBlocker blocker(box);

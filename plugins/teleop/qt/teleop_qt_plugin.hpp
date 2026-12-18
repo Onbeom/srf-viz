@@ -12,6 +12,7 @@ class QLabel;
 class QPushButton;
 class QSlider;
 class QTimer;
+class QWidget;
 
 namespace srf_viz::qt {
 
@@ -32,12 +33,15 @@ class TeleopPlugin final : public QObject, public VizPlugin {
 
  private:
   void publish_pad();
+  void refresh_robots();
 
   VizHost* host_ = nullptr;
   QDockWidget* dock_ = nullptr;
   QSlider* speed_ = nullptr;
   QLabel* speed_label_ = nullptr;
   QTimer* pad_timer_ = nullptr;
+  QWidget* robots_box_ = nullptr;
+  QTimer* robots_timer_ = nullptr;
   QHash<int, int> key_codes_;
   int direction_ = 0;
   double last_linear_ = 0.0;

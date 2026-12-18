@@ -48,6 +48,7 @@ void DiagnosticsPlugin::initialize(VizHost& host) {
     return;
   }
   view_ = std::make_unique<DiagnosticsView>(host.model().node());
+  host_ = &host;
 
   dock_ = new QDockWidget("Diagnostics", &host.window());
   dock_->setObjectName("diagnosticsDock");
@@ -108,7 +109,11 @@ void DiagnosticsPlugin::refresh() {
   tree_->setUpdatesEnabled(false);
   tree_->clear();
   QTreeWidgetItem* group = nullptr;
+  // 로봇 여럿: 다른 패널처럼 창 아래 "보는 로봇" 의 것만 ("[이름] " 이 붙은 항목). 보는 로봇이 없으면 모두
+  const std::string focus = host_ != nullptr ? host_->model().focus_robot() : std::string();
+  const std::string focus_prefix = "[" + focus + "] ";
   for (const auto& row : snapshot.rows) {
+    if (!focus.empty() && row.name.rfind('[', 0) == 0 && row.name.rfind(focus_prefix, 0) != 0) continue;
     QTreeWidgetItem* item = nullptr;
     if (row.depth > 0 && group != nullptr) {
       item = new QTreeWidgetItem(group);

@@ -20,6 +20,10 @@
 #include "srf_engine/msgs.hpp"
 #include "srf_engine/net/topic_codec.hpp"
 #include "srf_viz/web/context_link.hpp"
+#include "srf_viz/web/web_rpc.hpp"
+#include "srf_engine/util/json.hpp"
+#include <condition_variable>
+#include <mutex>
 #include "srf_viz/web/viz_web.hpp"
 #include "srf_viz/web/viz_web_plugins.hpp"
 
@@ -105,6 +109,99 @@ void context_link_send_reaches_only_the_chosen_robot() {
   assert(got1 == 4 && got2 == 1);
 }
 
+
+// 같은 이름의 로봇 둘: 꼬리표 "이름(16자리 id)" 로 보내면 그 하나에게만 간다
+void context_link_send_by_id_tag_splits_same_named_robots() {
+  using srf_engine::msgs::Twist;
+  const auto by_name = app_filter_from_tag("pak");
+  assert(by_name.id == 0 && by_name.name == "pak");
+  const auto by_id = app_filter_from_tag("pak(00000000000000ff)");
+  assert(by_id.id == 0xff && by_id.name.empty());
+  assert(app_filter_from_tag("pak(f7d6c3)").name == "pak(f7d6c3)");  // 짧은 id 는 이름으로 본다
+  const auto options = [](const std::vector<std::uint16_t>& servers = {}) {
+    srf_engine::Context::Options o;
+    o.network.name = "tg_same";
+    o.network.host = "127.0.0.1";
+    o.network.port = 0;
+    for (const auto port : servers) o.network.add_server("127.0.0.1", port);
+    return o;
+  };
+  srf_engine::Context r1(options()), r2(options());
+  srf_engine::Context viz(options({r1.peer_network()->port(), r2.peer_network()->port()}));
+  std::atomic<int> got1{0}, got2{0};
+  auto s1 = r1.topics().subscribe<Twist>("cmd_vel_teleop", [&](const Twist&) { ++got1; }, srf_engine::QOS_COMMAND);
+  auto s2 = r2.topics().subscribe<Twist>("cmd_vel_teleop", [&](const Twist&) { ++got2; }, srf_engine::QOS_COMMAND);
+  ContextLink link(viz);
+  srf_engine::net::RpcWriter writer;
+  Twist twist;
+  srf_engine::net::find_topic_type(srf_engine::net::Kind::Twist)->encode(writer, &twist);
+  const auto frame = [&](const std::string& topic) {
+    return srf_engine::net::Frame{srf_engine::net::kFramePublish, topic, srf_engine::net::Kind::Twist, writer.data};
+  };
+  for (int i = 0; i < 100 && (got1 == 0 || got2 == 0); ++i) {
+    assert(link.send(frame("cmd_vel_teleop")));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  got1 = 0;
+  got2 = 0;
+  char id[17];
+  std::snprintf(id, sizeof(id), "%016llx", static_cast<unsigned long long>(r2.id()));
+  for (int i = 0; i < 3; ++i) {
+    assert(link.send(frame(std::string("cmd_vel_teleop") + '\0' + "tg_same(" + id + ")")));
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  }
+  for (int i = 0; i < 100 && got2 < 3; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  assert(got1 == 0 && got2 == 3);
+}
+
+// 브라우저 rpc 에 "app" 을 주면 처리기가 부르는 서비스가 그 App 의 것으로 간다 (같은 이름을 로봇 둘이 제공해도) — 보는 로봇
+void web_rpc_app_routes_service_calls_to_that_robot() {
+  using srf_engine::msgs::String;
+  const auto options = [](const std::string& name, const std::vector<std::uint16_t>& servers = {}) {
+    srf_engine::Context::Options o;
+    o.network.name = name;
+    o.network.host = "127.0.0.1";
+    o.network.port = 0;
+    for (const auto port : servers) o.network.add_server("127.0.0.1", port);
+    return o;
+  };
+  srf_engine::Context viz(options("rpcapp_viz"));
+  const auto port = viz.peer_network()->port();
+  srf_engine::Context a(options("rpcapp_a", {port})), b(options("rpcapp_b", {port}));
+  auto sa = a.services().create_service<String, String>("rpcapp/who", [](const String&) { return String{"a"}; });
+  auto sb = b.services().create_service<String, String>("rpcapp/who", [](const String&) { return String{"b"}; });
+  WebRpc rpc(viz);
+  rpc.add("who", [&viz](const srf_engine::Json&, const WebRpc::Notify&) {
+    srf_engine::Json result = srf_engine::Json::object();
+    result["who"] = viz.services().call<String, String>("rpcapp/who", String{}).data;
+    return result;
+  });
+  rpc.start();
+  const auto ask = [&rpc](const std::string& app) {
+    std::mutex mutex;
+    std::condition_variable cv;
+    std::string reply;
+    rpc.handle(R"({"id":1,"method":"who","app":")" + app + R"("})", [&](const std::string& text) {
+      std::lock_guard<std::mutex> lock(mutex);
+      reply = text;
+      cv.notify_one();
+    });
+    std::unique_lock<std::mutex> lock(mutex);
+    cv.wait_for(lock, std::chrono::seconds(8), [&] { return !reply.empty(); });
+    return reply;
+  };
+  for (int i = 0; i < 100 && ask("rpcapp_b").find(R"("who":"b")") == std::string::npos; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));  // 서비스 광고가 올 때까지
+  }
+  for (int i = 0; i < 3; ++i) {
+    assert(ask("rpcapp_a").find(R"("who":"a")") != std::string::npos);
+    assert(ask("rpcapp_b").find(R"("who":"b")") != std::string::npos);
+  }
+  rpc.shutdown();
+}
+
 }  // namespace
 
 int main() {
@@ -157,6 +254,8 @@ int main() {
   std::filesystem::remove_all(folder);
 
   context_link_send_reaches_only_the_chosen_robot();
+  context_link_send_by_id_tag_splits_same_named_robots();
+  web_rpc_app_routes_service_calls_to_that_robot();
   std::printf("all tests passed (viz_web)\n");
   return 0;
 }

@@ -1,5 +1,7 @@
 #include "diagnostics_view.hpp"
 
+#include "srf_engine/net/origin.hpp"
+
 namespace srf_viz {
 
 namespace {
@@ -29,9 +31,13 @@ const char* diagnostic_level_name(int level) {
 DiagnosticsView::DiagnosticsView(srf_engine::Node& node) {
   raw_subscription_ = node.subscribe<srf_engine::msgs::DiagnosticArray>(
       srf_engine::DIAGNOSTICS_TOPIC_NAME, [this](const srf_engine::msgs::DiagnosticArray& array) {
+        // 로봇 여럿이 같은 이름 (예: "opencr") 을 내도 섞이지 않게 보낸 App 이름을 앞에 붙인다 (웹 진단 탭과 같다)
+        // shortcut: diagnostics_agg · toplevel 은 App 을 가리지 않는다 — 여러 로봇에 aggregator 를 켜면 나눈다
+        const auto origin = srf_engine::net::message_origin();
+        const std::string prefix = origin.remote() && !origin.name.empty() ? "[" + origin.name + "] " : "";
         std::lock_guard<std::mutex> lock(mutex_);
         for (const auto& status : array.status) {
-          raw_[status.name] = Raw{status, Clock::now()};
+          raw_[prefix + status.name] = Raw{status, Clock::now()};
         }
       });
   aggregated_subscription_ = node.subscribe<srf_engine::msgs::DiagnosticArray>(

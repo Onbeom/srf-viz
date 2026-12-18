@@ -4,10 +4,16 @@
 #include <ftxui/component/event.hpp>
 #include <ftxui/dom/elements.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <mutex>
+#include <string>
+#include <vector>
 
+#include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
+#include "srf_engine/net/net_peer.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_viz/tui/plugins.hpp"
 
@@ -25,11 +31,26 @@ struct Command {
   std::atomic<double> linear{0.0};
   std::atomic<double> angular{0.0};
   std::atomic<bool> moving{false};  // 0이 되면 정지 명령을 한 번 보내고 멈춘다
+  std::mutex mutex;
+  std::string target;  // "" = 모두. 로봇 여럿이 붙으면 t 로 하나씩 고른다 (웹 · Qt 텔레옵의 로봇 고르기)
 };
+
+// 붙어 있는 App 이름 (이름순, 같은 이름은 하나)
+std::vector<std::string> connected_robots(srf_engine::Context& context) {
+  std::vector<std::string> names;
+  if (const auto* network = context.peer_network(); network != nullptr) {
+    for (const auto& peer : network->peers()) {
+      if (!peer.name.empty()) names.push_back(peer.name);
+    }
+  }
+  std::sort(names.begin(), names.end());
+  names.erase(std::unique(names.begin(), names.end()), names.end());
+  return names;
+}
 
 class TeleopTab final : public ftxui::ComponentBase {
  public:
-  explicit TeleopTab(TuiHost& host) {
+  explicit TeleopTab(TuiHost& host) : context_(host.context()) {
     host.node().create_timer(0.1, [command = command_, &node = host.node()] {
       const double linear = command->linear.load();
       const double angular = command->angular.load();
@@ -41,7 +62,13 @@ class TeleopTab final : public ftxui::ComponentBase {
       srf_engine::msgs::Twist twist;
       twist.linear.x = linear;
       twist.angular.z = angular;
-      node.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND);
+      std::string target;
+      {
+        std::lock_guard<std::mutex> lock(command->mutex);
+        target = command->target;
+      }
+      node.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND,
+                   target.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(target));
     });
   }
 
@@ -60,6 +87,14 @@ class TeleopTab final : public ftxui::ComponentBase {
       step(command_->angular, kAngularStep, kAngularMax);
     } else if (event == ftxui::Event::Character('d') || event == ftxui::Event::ArrowRight) {
       step(command_->angular, -kAngularStep, kAngularMax);
+    } else if (event == ftxui::Event::Character('t')) {
+      // 모두 → 로봇1 → 로봇2 → … → 모두. 바꾸기 전에 멈춘다
+      command_->linear = 0.0;
+      command_->angular = 0.0;
+      const auto robots = connected_robots(context_);
+      std::lock_guard<std::mutex> lock(command_->mutex);
+      const auto at = std::find(robots.begin(), robots.end(), command_->target);
+      command_->target = at == robots.end() ? (robots.empty() ? "" : robots.front()) : (at + 1 == robots.end() ? "" : *(at + 1));
     } else if (event == ftxui::Event::Character(' ') || event == ftxui::Event::Character('x')) {
       command_->linear = 0.0;
       command_->angular = 0.0;
@@ -82,10 +117,19 @@ class TeleopTab final : public ftxui::ComponentBase {
     std::snprintf(line, sizeof(line), "%+.2f rad/s", angular);
     const std::string angular_text = line;
     const bool moving = linear != 0.0 || angular != 0.0;
+    std::string target;
+    {
+      std::lock_guard<std::mutex> lock(command_->mutex);
+      target = command_->target;
+    }
+    const auto robots = connected_robots(context_);
+    std::string robots_text;
+    for (const auto& name : robots) robots_text += (name == target ? " [" + name + "]" : " " + name);
     return vbox({
                text(" 키보드 주행 → cmd_vel_teleop") | bold,
-               text(" w/s(↑↓) 속도 · a/d(←→) 회전 · 스페이스 정지") | dim,
+               text(" w/s(↑↓) 속도 · a/d(←→) 회전 · 스페이스 정지 · t 대상 로봇") | dim,
                separator(),
+               text(" 대상: " + (target.empty() ? std::string("모두") : target) + (robots.empty() ? "" : "   붙은 로봇:" + robots_text)),
                hbox({text(" 전진 ") , text(linear_text) | size(WIDTH, EQUAL, 14), bar(linear, kLinearMax) | flex}),
                hbox({text(" 회전 "), text(angular_text) | size(WIDTH, EQUAL, 14), bar(angular, kAngularMax) | flex}),
                separator(),
@@ -95,6 +139,7 @@ class TeleopTab final : public ftxui::ComponentBase {
   }
 
  private:
+  srf_engine::Context& context_;
   std::shared_ptr<Command> command_ = std::make_shared<Command>();
 };
 

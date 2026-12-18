@@ -35,6 +35,7 @@ class DiagnosticsPlugin final : public QObject, public VizPlugin {
   void refresh();
 
   std::unique_ptr<DiagnosticsView> view_;
+  VizHost* host_ = nullptr;
   QDockWidget* dock_ = nullptr;
   QLabel* summary_ = nullptr;
   QTreeWidget* tree_ = nullptr;

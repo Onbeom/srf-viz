@@ -9,6 +9,17 @@
 
 namespace srf_viz::web {
 
+srf_engine::net::AppFilter app_filter_from_tag(const std::string& tag) {
+  constexpr std::size_t kId = 16;
+  if (tag.size() > kId + 2 && tag.back() == ')' && tag[tag.size() - kId - 2] == '(') {
+    const std::string hex = tag.substr(tag.size() - kId - 1, kId);
+    if (hex.find_first_not_of("0123456789abcdef") == std::string::npos) {
+      return srf_engine::net::app_id(std::stoull(hex, nullptr, 16));
+    }
+  }
+  return srf_engine::net::app_named(tag);
+}
+
 struct ContextLink::Impl {
   explicit Impl(srf_engine::Context& context_value) : context(context_value) {}
   ~Impl() { shutdown(); }
@@ -51,7 +62,7 @@ struct ContextLink::Impl {
             if (const auto from = srf_engine::net::message_origin(); from.remote()) {
               char id[17];
               std::snprintf(id, sizeof(id), "%016llx", static_cast<unsigned long long>(from.id));
-              wire_name += '\0' + (from.name.empty() ? std::string() : from.name) + "(" + std::string(id, 6) + ")";
+              wire_name += '\0' + from.name + "(" + id + ")";  // 16자리 전부 — 같은 이름의 로봇을 브라우저가 가르고 그 하나에게 보낸다
             }
             handler(srf_engine::net::Frame{srf_engine::net::kFrameTopic, std::move(wire_name), kind, std::move(writer.data)});
           },
@@ -169,7 +180,7 @@ struct ContextLink::Impl {
       std::size_t end = frame.topic.find(',', begin);
       if (end == std::string::npos) end = frame.topic.size();
       if (end > begin) {
-        const srf_engine::net::detail::PublishTargetScope target(srf_engine::net::app_named(frame.topic.substr(begin, end - begin)));
+        const srf_engine::net::detail::PublishTargetScope target(app_filter_from_tag(frame.topic.substr(begin, end - begin)));
         codec->publish(context.topics(), topic, message, qos);
       }
       begin = end + 1;

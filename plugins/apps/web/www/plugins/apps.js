@@ -65,7 +65,7 @@ function spark(values, color) {
 }
 
 export function init(host) {
-  const view = host.addView({ id: 'apps', title: 'Apps' });
+  const view = host.addView({ id: 'apps', title: 'Apps', robots: 'none' })  // 모든 App 을 함께 본다;
   const style = document.createElement('style');
   style.textContent = STYLE;
   document.head.append(style);
@@ -96,7 +96,7 @@ export function init(host) {
       if (list.length > HISTORY) list.shift();
       history.set(key, list);
     }
-  });
+  }, { allOrigins: true });  // 앱마다 자기 것을 낸다 — 보는 로봇과 상관없이 다 받는다
 
   function linkStats(link, key) {
     const stats = element('span', 'stats');

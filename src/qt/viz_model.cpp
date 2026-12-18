@@ -1,11 +1,14 @@
 #include "srf_viz/qt/viz_model.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <utility>
 
 #include "srf_engine/msgs/rcl_interfaces.hpp"
 #include "srf_engine/parameter_rpc.hpp"
 #include "srf_engine/control/controller_manager_node.hpp"
+#include "srf_engine/net/net_peer.hpp"
+#include "srf_engine/net/origin.hpp"
 
 namespace srf_viz::qt {
 
@@ -14,8 +17,14 @@ constexpr const char* kRosoutTopic = "rosout";
 }
 
 VizModel::VizModel(srf_engine::Context& context)
-    : node_(context, "Viz"),
-      listener_(buffer_, node_) {
+    : context_(context), node_(context, "Viz") {
+  // srf_tf::TransformListener 대신 직접 받는다 — 보는 로봇의 TF 만 넣으려고 (로봇마다 odom → base_link 가 있다)
+  node_.subscribe<srf_engine::msgs::TFMessage>(
+      srf_tf::TF_TOPIC_NAME, [this](const srf_engine::msgs::TFMessage& message) { store_tf(message, false); },
+      srf_engine::QOS_TF, srf_engine::CallbackGroup::Reentrant);
+  node_.subscribe<srf_engine::msgs::TFMessage>(
+      srf_tf::TF_STATIC_TOPIC_NAME, [this](const srf_engine::msgs::TFMessage& message) { store_tf(message, true); },
+      srf_engine::QOS_TF_STATIC, srf_engine::CallbackGroup::Reentrant);
   subscribe_latest<srf_engine::msgs::LaserScan>("scan", scan_, srf_engine::QOS_SENSOR_DATA);
   subscribe_latest<srf_engine::msgs::Imu>("imu", imu_, srf_engine::QOS_SENSOR_DATA);
   subscribe_latest<srf_engine::msgs::Odometry>("odom", odom_, srf_engine::QOS_SENSOR_DATA);
@@ -435,9 +444,80 @@ void VizModel::publish_cmd_vel(double linear, double angular) {
   srf_engine::msgs::Twist twist;
   twist.linear.x = linear;
   twist.angular.z = angular;
+  std::vector<std::string> targets;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    targets = teleop_targets_;
+  }
   // twist_mux의 teleop priority(100)를 타도록 cmd_vel_teleop로 보낸다.
   // cmd_vel로 직접 보내면 smoother/collision monitor 출력과 경쟁한다.
-  node_.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND);
+  if (targets.empty()) {
+    node_.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND);  // 화면 스레드 → 보는 로봇 (없으면 모두)
+    return;
+  }
+  for (const auto& name : targets) {
+    node_.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND, srf_engine::net::app_named(name));
+  }
+}
+
+bool VizModel::from_focus() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return focus_.empty() || srf_engine::net::message_origin().name == focus_;
+}
+
+void VizModel::store_tf(const srf_engine::msgs::TFMessage& message, bool is_static) {
+  if (!from_focus()) {
+    return;
+  }
+  for (const auto& stamped : message.transforms) {
+    try {
+      buffer_.set_transform(stamped, is_static);
+    } catch (const std::exception& error) {  // 잘못된 변환 하나가 나머지를 막으면 안 된다
+      node_.logger().warn("TF를 버퍼에 넣지 못했다 (%s -> %s): %s", stamped.header.frame_id.c_str(),
+                          stamped.child_frame_id.c_str(), error.what());
+    }
+  }
+}
+
+void VizModel::set_focus_robot(const std::string& name) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (focus_ == name) {
+      return;
+    }
+    focus_ = name;
+    // 앞 로봇의 값을 지운다 (latched 지도 등은 그 로봇이 다시 낼 때까지 비어 있다)
+    // shortcut: 새로 보는 로봇의 latched 값을 다시 받지는 않는다 — 다음 발행 (지도는 몇 초마다) 을 기다린다
+    scan_.reset(), imu_.reset(), odom_.reset(), filtered_.reset(), map_.reset(), global_costmap_.reset();
+    local_costmap_.reset(), global_costmap_voxels_.reset(), local_costmap_voxels_.reset(), plan_.reset();
+    local_plan_.reset(), robot_description_.reset();
+  }
+  buffer_.clear();
+  // shortcut: thread_local 대상을 화면 스레드에 걸어 둔다 — 화면 스레드에서 내는 발행 · 서비스 호출이 모두 이 로봇에게 간다
+  srf_engine::net::detail::publish_target() =
+      name.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(name);
+}
+
+std::string VizModel::focus_robot() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return focus_;
+}
+
+std::vector<std::string> VizModel::robots() const {
+  std::vector<std::string> names;
+  if (const auto* network = context_.peer_network(); network != nullptr) {
+    for (const auto& peer : network->peers()) {
+      if (!peer.name.empty()) names.push_back(peer.name);
+    }
+  }
+  std::sort(names.begin(), names.end());
+  names.erase(std::unique(names.begin(), names.end()), names.end());
+  return names;
+}
+
+void VizModel::set_teleop_targets(std::vector<std::string> names) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  teleop_targets_ = std::move(names);
 }
 
 }  // namespace srf_viz::qt

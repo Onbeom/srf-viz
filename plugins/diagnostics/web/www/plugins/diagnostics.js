@@ -11,7 +11,7 @@ const levelColor = (level) =>
   level >= 3 ? 'var(--muted)' : level === 2 ? 'var(--bad)' : level === 1 ? 'var(--warn)' : 'var(--accent)';
 
 export function init(host) {
-  const body = host.addPanel('Diagnostics');
+  const body = host.addPanel('Diagnostics');  // 로봇 여럿: 다른 패널처럼 맨 위 "로봇" 에서 고른 로봇 것 (안 고르면 모두, 로봇별로 묶어)
   const summary = element('div', 'diag-summary');
   const list = element('div');
   body.append(summary, list);
@@ -38,9 +38,11 @@ export function init(host) {
     return details;
   }
 
+  window.addEventListener('robot-focus', () => render());  // 고른 로봇이 바뀌면 바로 다시 그린다
   function render() {
     const now = Date.now();
-    const origins = [...new Set([...raw.keys(), ...aggregated.keys(), ...toplevel.keys()])].sort();
+    const focus = host.focusRobot?.() || '';
+    const origins = [...new Set([...raw.keys(), ...aggregated.keys(), ...toplevel.keys()])].sort().filter((origin) => !focus || !origin || origin === focus);
     const parts = [];
     list.replaceChildren();
     for (const origin of origins) {
@@ -48,8 +50,9 @@ export function init(host) {
       const agg = aggregated.get(origin);
       const useAgg = agg && now - agg.at < AGG_FRESH_MS;
       const top = toplevel.get(origin);
-      parts.push(`${origin || '전체'}: ${top && now - top.at < AGG_FRESH_MS ? LEVELS[top.status.level] ?? top.status.level : '상태 없음'} (${useAgg ? 'agg' : '직접 모음'})`);
-      if (origin) list.append(element('div', 'muted', origin));  // 로봇 구분 머리글: 이름(id)
+      const name = origin ? host.robotLabel?.(origin) || origin : '';
+      parts.push(`${name || '전체'}: ${top && now - top.at < AGG_FRESH_MS ? LEVELS[top.status.level] ?? top.status.level : '상태 없음'} (${useAgg ? 'agg' : '직접 모음'})`);
+      if (origin) list.append(element('div', 'muted', `${name} (${origin.slice(origin.lastIndexOf('(') + 1, -1).slice(0, 6)})`));  // 로봇 구분 머리글: 이름 (id)
       if (useAgg) {
         // "/<그룹>" 요약 다음에 "/<그룹>/<이름>" 항목들
         let group = '';
@@ -78,13 +81,13 @@ export function init(host) {
   host.onTopic('diagnostics', (message, origin = '') => {
     if (!raw.has(origin)) raw.set(origin, new Map());
     for (const status of message.status || []) raw.get(origin).set(status.name || '-', { status, at: Date.now() });
-  });
+  }, { allOrigins: true });  // 보는 로봇과 상관없이 모든 로봇의 진단
   host.onTopic('diagnostics_agg', (message, origin = '') => {
     aggregated.set(origin, { message, at: Date.now() });
-  });
+  }, { allOrigins: true });
   host.onTopic('diagnostics_toplevel_state', (status, origin = '') => {
     toplevel.set(origin, { status, at: Date.now() });
-  });
+  }, { allOrigins: true });
 
   // 메시지마다 다시 그리면 펼친 항목을 누르기 어렵다 → 1초마다
   setInterval(render, 1000);

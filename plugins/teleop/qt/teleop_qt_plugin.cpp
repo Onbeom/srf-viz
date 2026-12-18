@@ -2,6 +2,7 @@
 
 #include <QAbstractSlider>
 #include <QAbstractSpinBox>
+#include <QCheckBox>
 #include <QApplication>
 #include <QComboBox>
 #include <QDockWidget>
@@ -99,6 +100,18 @@ void TeleopPlugin::initialize(VizHost& host) {
     }
   });
 
+  // 로봇 여럿: 체크한 로봇만 움직인다 (여러 대 = 동시에). 아무것도 안 고르면 보는 로봇 (없으면 모두) — 웹 Teleop 탭과 같은 뜻
+  robots_box_ = new QWidget(panel);
+  auto* robots_layout = new QVBoxLayout(robots_box_);
+  robots_layout->setContentsMargins(0, 4, 0, 0);
+  robots_layout->addWidget(new QLabel("로봇 (고른 것만 움직인다 · 안 고르면 보는 로봇)", robots_box_));
+  layout->addWidget(robots_box_);
+  layout->addStretch(1);  // 패드 · 속도 · 로봇 목록을 위로 붙인다
+  robots_box_->hide();
+  robots_timer_ = new QTimer(this);
+  connect(robots_timer_, &QTimer::timeout, this, &TeleopPlugin::refresh_robots);
+  robots_timer_->start(1000);
+
   dock_->setAttribute(Qt::WA_InputMethodEnabled, false);
   panel->setAttribute(Qt::WA_InputMethodEnabled, false);
   for (QWidget* child : panel->findChildren<QWidget*>()) {
@@ -162,6 +175,29 @@ void TeleopPlugin::shutdown() {
     dock_->deleteLater();
     dock_ = nullptr;
   }
+}
+
+void TeleopPlugin::refresh_robots() {
+  if (host_ == nullptr || robots_box_ == nullptr) {
+    return;
+  }
+  for (const auto& name : host_->model().robots()) {
+    const auto text = QString::fromStdString(name);
+    if (robots_box_->findChild<QCheckBox*>(text) != nullptr) continue;
+    auto* box = new QCheckBox(text, robots_box_);
+    box->setObjectName(text);
+    box->setFocusPolicy(Qt::NoFocus);  // 키보드 주행 키를 가로채지 않게
+    robots_box_->layout()->addWidget(box);
+    connect(box, &QCheckBox::toggled, this, [this] {
+      std::vector<std::string> targets;
+      for (auto* each : robots_box_->findChildren<QCheckBox*>()) {
+        if (each->isChecked()) targets.push_back(each->objectName().toStdString());
+      }
+      host_->model().publish_cmd_vel(0.0, 0.0);  // 빠지는 로봇은 멈추고 바꾼다
+      host_->model().set_teleop_targets(std::move(targets));
+    });
+  }
+  robots_box_->setVisible(!robots_box_->findChildren<QCheckBox*>().isEmpty());
 }
 
 void TeleopPlugin::publish_pad() {

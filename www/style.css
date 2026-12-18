@@ -374,6 +374,8 @@ aside {
   left: 8px;
   z-index: 3;
   display: flex;
+  flex-wrap: wrap;  /* 탭이 많으면 (로봇별 뷰) 줄을 바꾼다 — 오른쪽 #view-tools 와 겹치지 않게 */
+  max-width: 48%;
   gap: 4px;
   padding: 3px;
   border-radius: 6px;
@@ -389,7 +391,7 @@ aside {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 4px;
-  max-width: 70%;
+  max-width: 50%;
   padding: 3px;
   border-radius: 6px;
   background: rgba(8, 11, 16, 0.82);
@@ -612,3 +614,21 @@ body.hide-left #left, body.hide-left #left-resizer, body.hide-right #right, body
   #right-resizer { top: var(--stage-height); }
   #left-resizer { top: calc(var(--stage-height) + var(--right-height)); }
 }
+
+/* 왼쪽 Robots: 로봇마다 보이기 · 표시 켜고 끄기 · 토픽 Hz (멀티 로봇) */
+.robot-panel { border: 1px solid var(--line); border-radius: 6px; margin-bottom: 6px; }
+.robot-panel summary { display: flex; align-items: center; gap: 6px; padding: 5px 8px; cursor: pointer; font-size: 13px; }
+.robot-panel .robot-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.robot-panel .robot-displays { padding: 2px 8px 6px 26px; }
+.robot-topics { padding: 0 8px 6px 26px; font-size: 12px; color: var(--muted); }
+.robot-topic { display: flex; justify-content: space-between; gap: 8px; }
+.robot-topic span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 2D · 3D 화면 안 로봇 체크박스 (멀티 로봇): 체크 = 이 뷰에 그린다 · 이름 = 명령 대상 */
+#view-robots { position: absolute; left: 8px; bottom: 34px; z-index: 4; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px;
+  border-radius: 6px; background: rgba(8, 11, 16, 0.82); border: 1px solid var(--line); font-size: 12px; max-height: 45%; overflow: auto; }
+#view-robots[hidden] { display: none; }
+.view-robots-title { color: var(--muted); margin-bottom: 2px; }
+.view-robot { display: flex; align-items: center; gap: 6px; }
+.view-robot-name { background: none; border: 0; padding: 1px 2px; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
+.view-robot.focus .view-robot-name { color: #7dffb2; font-weight: 600; }

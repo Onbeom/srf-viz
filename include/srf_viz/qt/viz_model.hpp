@@ -41,6 +41,17 @@ class VizModel {
   [[nodiscard]] srf_tf::Buffer& tf_buffer() { return buffer_; }
 
   void set_fixed_frame(std::string frame);
+
+  // 로봇 여럿 (각 App 이 이 viz 에 붙은 것): 보는 로봇만 지도 · 3D · TF 를 받고, 화면 스레드에서 보내는 것
+  // (initialpose · 목표 · 서비스 호출) 도 그 로봇에게 간다. "" = 모두 (로봇 하나일 때). 화면 스레드에서 부른다
+  void set_focus_robot(const std::string& name);
+  [[nodiscard]] std::string focus_robot() const;
+  // 지금 붙어 있는 App 이름 (이름순, 같은 이름은 하나)
+  [[nodiscard]] std::vector<std::string> robots() const;
+  // 텔레옵을 받을 로봇. 비면 보는 로봇 (없으면 모두)
+  void set_teleop_targets(std::vector<std::string> names);
+  // 구독 콜백 안에서: 이 메시지를 보는 로봇이 보냈는가 (보는 로봇이 없으면 늘 true) — 장치 패널 (OpenCR · LDS · RealSense) 이 거른다
+  [[nodiscard]] bool from_focus() const;
   [[nodiscard]] std::string fixed_frame() const { return fixed_frame_; }
 
   [[nodiscard]] std::shared_ptr<const srf_engine::msgs::LaserScan> scan() const;
@@ -109,6 +120,9 @@ class VizModel {
     node_.subscribe<T>(
         topic,
         [this, topic, &target](const T& message) {
+          if (!from_focus()) {
+            return;
+          }
           auto value = std::make_shared<const T>(message);
           const double now = monotonic_now();
           std::lock_guard<std::mutex> lock(mutex_);
@@ -129,9 +143,13 @@ class VizModel {
   void store_diagnostics(const srf_engine::msgs::DiagnosticArray& message);
   [[nodiscard]] static double monotonic_now();
 
+  void store_tf(const srf_engine::msgs::TFMessage& message, bool is_static);
+
+  srf_engine::Context& context_;
   srf_engine::Node node_;
   srf_tf::Buffer buffer_;
-  srf_tf::TransformListener listener_;
+  std::string focus_;                     // mutex_
+  std::vector<std::string> teleop_targets_;  // mutex_
   mutable std::mutex mutex_;
   std::map<std::string, Stat> stats_;
   std::shared_ptr<const srf_engine::msgs::LaserScan> scan_;

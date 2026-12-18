@@ -1,4 +1,5 @@
 #include "srf_viz/web/web_rpc.hpp"
+#include "srf_viz/web/context_link.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -14,6 +15,7 @@
 
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
+#include "srf_engine/net/origin.hpp"
 #include "srf_engine/msgs/rcl_interfaces.hpp"
 #include "srf_engine/parameter_rpc.hpp"
 #include "srf_engine/control/controller_manager_node.hpp"
@@ -155,6 +157,7 @@ struct WebRpc::Impl {
     srf_engine::Json id;
     std::string method;
     srf_engine::Json params;
+    std::string app;  // 브라우저가 고른 로봇 (App 이름). 처리기가 부르는 서비스 · 액션 · 발행이 그 App 에게만 간다
     Reply reply;
   };
   std::mutex queue_mutex;
@@ -221,6 +224,8 @@ struct WebRpc::Impl {
             message["params"] = params;
             reply(message.dump());
           };
+          std::optional<srf_engine::net::detail::PublishTargetScope> target;
+          if (!task.app.empty()) target.emplace(app_filter_from_tag(task.app));
           srf_engine::Json result = handler(task.params, notify);
           response["ok"] = true;
           response["result"] = std::move(result);
@@ -271,6 +276,7 @@ void WebRpc::handle(const std::string& text, Reply reply) {
   task.id = (*parsed)["id"];
   task.method = (*parsed)["method"].as_string();
   task.params = (*parsed)["params"];
+  task.app = (*parsed)["app"].as_string();
   task.reply = std::move(reply);
   if (task.method.empty()) {
     srf_engine::Json response = srf_engine::Json::object();
