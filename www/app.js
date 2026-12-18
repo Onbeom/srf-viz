@@ -1154,10 +1154,24 @@ function withRobot(robot, fn) {
 }
 // 2D · 3D 뷰마다 그릴 로봇 (화면 안 체크박스): 뷰 id → 꼬리표 Set. 없으면 (null) 모두. 로봇 뷰는 처음에 그 로봇만
 const viewRobotSelection = new Map();
+// 여러 로봇 뷰에서 끈 로봇 (이름) 은 새로고침 · 다시 연결 뒤에도 꺼 둔다 — 이 브라우저의 localStorage. 새로 붙은 로봇은 켜진 채
+const VIEW_ROBOTS_OFF_KEY = 'srf.viewRobotsOff';  // 뷰 id → 끈 로봇 이름들
+function viewRobotsOff(id) { try { return new Set(JSON.parse(localStorage.getItem(VIEW_ROBOTS_OFF_KEY) || '{}')[id] || []); } catch { return new Set(); } }
+function saveViewRobotsOff(id, names) {
+  try {
+    const all = JSON.parse(localStorage.getItem(VIEW_ROBOTS_OFF_KEY) || '{}');
+    if (names.size) all[id] = [...names]; else delete all[id];
+    localStorage.setItem(VIEW_ROBOTS_OFF_KEY, JSON.stringify(all));
+  } catch { /* 이번만 */ }
+}
 function viewSelection(id = activeView) {
   if (!viewRobotSelection.has(id)) {
     const robotView = robotViews.get(id);
-    viewRobotSelection.set(id, robotView && robotView.robot !== ALL_ROBOTS ? new Set([resolveRobot(robotView.robot)]) : null);
+    if (robotView && robotView.robot !== ALL_ROBOTS) viewRobotSelection.set(id, new Set([resolveRobot(robotView.robot)]));
+    else {
+      const off = viewRobotsOff(id);
+      viewRobotSelection.set(id, off.size ? { has: (origin) => !off.has(originName(origin)) } : null);
+    }
   }
   return viewRobotSelection.get(id);
 }
@@ -1230,7 +1244,7 @@ function renderViewRobots() {
   const table = document.createElement('table');
   table.className = 'view-robot-table';
   const head = table.createTHead().insertRow();
-  for (const text of ['보기', '로봇', ...columns.map((column) => column.label)]) {
+  for (const text of ['전체', '로봇', ...columns.map((column) => column.label)]) {
     const th = document.createElement('th');
     th.textContent = text;
     head.append(th);
@@ -1243,11 +1257,19 @@ function renderViewRobots() {
     const check = document.createElement('input');
     check.type = 'checkbox';
     check.checked = !selection || selection.has(robot.origin);
-    check.title = '이 뷰에 이 로봇을 그린다';
+    check.title = '이 로봇 전체 켜기·끄기 (끄면 이 화면에서 이 로봇은 아무것도 안 그린다)';
     check.addEventListener('change', () => {
-      const next = new Set(viewSelection() ?? robots.keys());
-      if (check.checked) next.add(robot.origin); else next.delete(robot.origin);
-      viewRobotSelection.set(activeView, next.size === robots.size ? null : next);
+      const robotView = robotViews.get(activeView);
+      if (robotView && robotView.robot !== ALL_ROBOTS) {  // 로봇 한 대 뷰 (예전 저장): 꼬리표 Set
+        const next = new Set(viewSelection());
+        if (check.checked) next.add(robot.origin); else next.delete(robot.origin);
+        viewRobotSelection.set(activeView, next);
+      } else {
+        const off = viewRobotsOff(activeView);
+        if (check.checked) off.delete(robot.name); else off.add(robot.name);
+        saveViewRobotsOff(activeView, off);
+        viewRobotSelection.delete(activeView);
+      }
       renderViewRobots();
     });
     drawCell.append(check);
@@ -1298,7 +1320,10 @@ function viewRobotColumns() {
     { label: 'Scan', keys: ['scan'] },
     { label: 'Points', keys: [...have].filter((key) => /points/.test(key) && !key.startsWith('map')) },
     { label: '모델', keys: ['robot', 'urdf_visual'] },
-    { label: '경로', keys: ['path', 'local_plan', 'trail'] },
+    { label: 'Plan', keys: ['path'] },
+    { label: 'Local', keys: ['local_plan'] },
+    { label: 'Trail', keys: ['trail'] },
+    { label: '마커', keys: ['map_markers', 'map_zones'] },  // srf-map markers 플러그인이 있을 때만
   ];
   return columns.map((column) => ({ ...column, keys: column.keys.filter((key) => have.has(key)) })).filter((column) => column.keys.length);
 }
