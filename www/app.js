@@ -13,6 +13,7 @@ const state = {
   wsOpen: false,
   robotConnected: false,
   latest: new Map(),
+  latestByOrigin: new Map(),  // 토픽 → (낸 App "이름(id)" → 최신 값): 로봇 둘이 같은 토픽을 낼 때 가른다. 이 App 안에서 낸 것은 ''
   stats: new Map(),
   subscribers: new Map(),
   tf: new Map(),
@@ -155,7 +156,10 @@ function yawOf(quaternion) {
 function decodeFrame(buffer) {
   const reader = new Reader(buffer);
   const type = reader.u8();
-  const topic = reader.str();
+  const wireTopic = reader.str();
+  const nul = wireTopic.indexOf('\0');  // "토픽\0이름(id)" — 낸 App (게이트웨이가 원격에서 온 것에 붙인다). 이 App 안에서 낸 것은 이름만
+  const topic = nul < 0 ? wireTopic : wireTopic.slice(0, nul);
+  const origin = nul < 0 ? '' : wireTopic.slice(nul + 1);
   const kind = reader.u8();
   let value = null;
   switch (kind) {
@@ -357,7 +361,7 @@ function decodeFrame(buffer) {
     default:
       value = null;
   }
-  return { type, topic, kind, value };
+  return { type, topic, origin, kind, value };
 }
 
 function applyTransforms(transforms) {
@@ -1019,11 +1023,14 @@ function sendJointState(topicName, names, positions) {
   return sendBinary(topicName, 7, writer.data);
 }
 // lateral (linear.y) · vertical (linear.z) 은 드론 같은 로봇만 쓴다
+// 주행 명령을 받을 로봇 (App 이름). null = 붙은 모두 (로봇 한 대 ws 는 지금까지처럼), [] = 아무에게도 안 보낸다, ['pak','pa23'] = 그들에게만
+let teleopTargets = null;
 function sendTwist(topicName, linear, angular, lateral = 0, vertical = 0) {
+  if (teleopTargets && teleopTargets.length === 0) return false;
   const writer = new Writer();
   writer.f64(linear); writer.f64(lateral); writer.f64(vertical);
   writer.f64(0); writer.f64(0); writer.f64(angular);
-  return sendBinary(topicName, 1, writer.data);
+  return sendBinary(teleopTargets ? `${topicName}\0${teleopTargets.join(',')}` : topicName, 1, writer.data);
 }
 function sendString(topicName, text) {
   const writer = new Writer();
@@ -1053,18 +1060,22 @@ function onTopic(topicName, callback, options = {}) {
   }
   if (!state.subscribers.has(topicName)) state.subscribers.set(topicName, new Set());
   state.subscribers.get(topicName).add(callback);
-  const latest = state.latest.get(topicName);
-  if (latest) {
-    try { callback(latest); } catch (error) { console.error(error); }
+  // 늦게 구독해도 낸 App 마다 마지막 값을 하나씩 받는다 (callback(값, 낸 App))
+  const byOrigin = state.latestByOrigin.get(topicName);
+  if (byOrigin) {
+    for (const [origin, latest] of byOrigin) {
+      if (!latest) continue;
+      try { callback(latest, origin); } catch (error) { console.error(error); }
+    }
   }
   return () => state.subscribers.get(topicName)?.delete(callback);
 }
 
-function emit(topicName, value) {
+function emit(topicName, value, origin = '') {
   const subscribers = state.subscribers.get(topicName);
   if (!subscribers) return;
   for (const callback of subscribers) {
-    try { callback(value); } catch (error) { console.error(error); }
+    try { callback(value, origin); } catch (error) { console.error(error); }
   }
 }
 
@@ -1508,6 +1519,12 @@ const host = {
     return rpc('params/describe', { node, names });
   },
   sendTwist,
+  // 주행 명령 (WASD · 화면 버튼) 을 받을 로봇 이름들. null = 모두 · [] = 아무도 없음. 바꾸기 전에 이전 로봇들을 세운다
+  setTeleopTargets(names) {
+    if (teleopTargets && teleopTargets.length) sendTwist('cmd_vel_teleop', 0, 0);
+    teleopTargets = names === null ? null : [...names];
+  },
+  getTeleopTargets() { return teleopTargets && [...teleopTargets]; },
   sendString,
   // teleop_drone 플러그인이 부른다: 키보드에 U/O (옆) · I/K (위아래) 를 더한다
   enableDroneKeys() { droneKeys = true; teleopMaxLinear = 1.0; },
@@ -1736,6 +1753,9 @@ function handleFrame(buffer) {
   state.robotConnected = true;
   updateRobotStatus();
   state.latest.set(frame.topic, frame.value);
+  let byOrigin = state.latestByOrigin.get(frame.topic);
+  if (!byOrigin) state.latestByOrigin.set(frame.topic, (byOrigin = new Map()));
+  byOrigin.set(frame.origin, frame.value);
   let stats = state.stats.get(frame.topic);
   if (!stats) {
     stats = { count: 0, last: performance.now(), hz: 0, kind: frame.kind, countAtTick: 0 };
@@ -1746,7 +1766,7 @@ function handleFrame(buffer) {
   if (frame.kind === 3 && frame.value) applyTransforms(frame.value.transforms);
   if (frame.kind === 8) frame.value._canvas = null;
   updateTopicRow(frame.topic, frame.kind);
-  emit(frame.topic, frame.value);
+  emit(frame.topic, frame.value, frame.origin);
 }
 
 setInterval(() => {
@@ -1764,6 +1784,7 @@ setInterval(() => {
 
 function clearRobotData() {
   state.latest.clear();
+  state.latestByOrigin.clear();
   state.stats.clear();
   state.tf.clear();
   for (const entry of topicEntries.values()) {
@@ -1859,13 +1880,16 @@ updateRobotStatus();
 connect();
 
 // canvas/view composition: 플러그인(내장 뷰 포함)이 addView로 탭을 만든다.
-const mapView = host.addView({ id: 'map', title: '2D' });  // 바닥 그림 (지도 · costmap … 은 플러그인 표시)
+// 코어가 만들 뷰: 게이트웨이가 알려 준다 (기본 2D · 3D). 없는 뷰는 탭도 그리기도 없다 — 플러그인이 자기 뷰를 만든다 (멀티 로봇 등)
+const builtinViews = new Set(await fetch('/builtin_views.json', { cache: 'no-store' }).then((response) => response.json()).catch(() => ['map', '3d']));
+const detachedView = () => ({ panel: document.createElement('div') });  // 안 만든 뷰의 자리 (아래 코드가 canvas 를 붙이는 곳 — 화면에는 없다)
+const mapView = builtinViews.has('map') ? host.addView({ id: 'map', title: '2D' }) : detachedView();  // 바닥 그림 (지도 · costmap … 은 플러그인 표시)
 const canvas = document.createElement('canvas');
 canvas.id = 'scene';
 mapView.panel.append(canvas);
 const context = canvas.getContext('2d');
 
-const view3d = host.addView({ id: '3d', title: '3D' });
+const view3d = builtinViews.has('3d') ? host.addView({ id: '3d', title: '3D' }) : detachedView();
 const canvas3d = document.createElement('canvas');
 canvas3d.id = 'scene3d';
 view3d.panel.append(canvas3d);
@@ -2769,6 +2793,10 @@ canvas3d.addEventListener('wheel', (event) => {
 
 function render() {
   try {
+  if (!builtinViews.has('map') && activeView !== '3d') {  // 2D 가 없으면 (3D 도 안 보이면) 그릴 것이 없다
+    requestAnimationFrame(render);
+    return;
+  }
   if (!state.robotConnected) {
     if (activeView === '3d') {
       const width = canvas3d.clientWidth;
@@ -2986,6 +3014,8 @@ async function loadPlugins() {
   const requestedView = urlParams.get('view');
   if (requestedView && viewRegistry.has(requestedView)) {
     activateView(requestedView);
+  } else if (!activeView && viewRegistry.size > 0) {
+    activateView(viewRegistry.keys().next().value);  // 코어 뷰가 없으면 처음 등록된 플러그인 뷰
   }
   urlStateReady = true;
   scheduleUrlState();

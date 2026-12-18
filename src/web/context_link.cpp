@@ -1,6 +1,9 @@
 #include "srf_viz/web/context_link.hpp"
 
+#include "srf_engine/net/origin.hpp"
+
 #include <chrono>
+#include <cstdio>
 #include <map>
 #include <utility>
 
@@ -43,7 +46,14 @@ struct ContextLink::Impl {
             }
             srf_engine::net::RpcWriter writer;
             codec->encode(writer, message);
-            handler(srf_engine::net::Frame{srf_engine::net::kFrameTopic, name, kind, std::move(writer.data)});
+            // 로봇 둘이 같은 이름의 토픽을 내도 브라우저가 가를 수 있게, 낸 앱을 "토픽\0이름(id)" 로 붙인다 (이 App 안에서 낸 것은 그대로)
+            std::string wire_name = name;
+            if (const auto from = srf_engine::net::message_origin(); from.remote()) {
+              char id[17];
+              std::snprintf(id, sizeof(id), "%016llx", static_cast<unsigned long long>(from.id));
+              wire_name += '\0' + (from.name.empty() ? std::string() : from.name) + "(" + std::string(id, 6) + ")";
+            }
+            handler(srf_engine::net::Frame{srf_engine::net::kFrameTopic, std::move(wire_name), kind, std::move(writer.data)});
           },
           topic.qos);
       subscriptions.emplace(name, std::move(subscription));
@@ -148,7 +158,22 @@ struct ContextLink::Impl {
     }
     // 문자열 (터미널 입력 같은 명령) 은 버리지 않는다 — KEEP_LAST 면 선이 막힐 때 오래된 것부터 버려 글자가 빠진다
     const srf_engine::QoS qos = frame.kind == srf_engine::net::Kind::Twist ? srf_engine::QOS_COMMAND : frame.kind == srf_engine::net::Kind::String ? srf_engine::QOS_KEEP_ALL : srf_engine::QOS_DEFAULT;
-    codec->publish(context.topics(), frame.topic, message, qos);
+    // 토픽 "이름\0a,b": 연결된 App a · b 에게만 (publish to). 이름뿐이면 지금까지처럼 모두에게
+    const auto nul = frame.topic.find('\0');
+    const std::string topic = frame.topic.substr(0, nul);
+    if (nul == std::string::npos) {
+      codec->publish(context.topics(), topic, message, qos);
+      return true;
+    }
+    for (std::size_t begin = nul + 1; begin <= frame.topic.size();) {
+      std::size_t end = frame.topic.find(',', begin);
+      if (end == std::string::npos) end = frame.topic.size();
+      if (end > begin) {
+        const srf_engine::net::detail::PublishTargetScope target(srf_engine::net::app_named(frame.topic.substr(begin, end - begin)));
+        codec->publish(context.topics(), topic, message, qos);
+      }
+      begin = end + 1;
+    }
     return true;
   }
 

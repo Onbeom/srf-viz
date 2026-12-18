@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "srf_engine/net/net_protocol.hpp"
+#include "srf_engine/util/json.hpp"
 #include "srf_viz/web/http_server.hpp"
 
 namespace srf_viz::web {
@@ -99,6 +100,11 @@ bool VizWeb::initialize(std::string& error) {
       [this](const std::string& text, HttpServer::TextReply reply) {
         rpc_->handle(text, std::move(reply));
       });
+  {
+    srf_engine::Json views = srf_engine::Json::array();
+    for (const auto& id : options_.builtin_views) views.push(id);
+    server_->set_builtin_views(views.dump());
+  }
   link_->set_frame_handler([this](const srf_engine::net::Frame& frame) {
     server_->broadcast_binary(srf_engine::net::encode_body(frame));
   });

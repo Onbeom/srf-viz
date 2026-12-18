@@ -60,7 +60,12 @@ std::optional<std::string> frame_topic(const std::vector<std::uint8_t>& body) {
 
 // 표시용 고주기 토픽: 브라우저 큐에 같은 토픽이 이미 있으면 최신 프레임으로 교체한다.
 // (이벤트/명령 토픽은 절대 합치지 않는다.)
-bool latest_only(const std::string& topic) {
+// 프레임의 토픽은 "토픽" 또는 "토픽\0이름(id)" (낸 앱 — context_link.cpp). 아래 규칙은 앞 토픽 이름으로 판단하고,
+// 캐시 · 합치기 · 속도 제한의 키는 전체 이름이라 앱마다 따로 센다.
+std::string base_topic(const std::string& wire) { return wire.substr(0, wire.find('\0')); }
+
+bool latest_only(const std::string& wire) {
+  const std::string topic = base_topic(wire);
   // tf_static은 브로드캐스터마다 별도 프레임으로 오므로 합치면 안 된다
   // (map→odom과 URDF 고정 관절이 서로 다른 메시지다).
   return topic == "tf" || topic == "joint_states" || topic == "odom" ||
@@ -72,7 +77,8 @@ bool latest_only(const std::string& topic) {
 }
 
 // 브라우저로 내보내는 최대 주기(ms). 0 = 제한 없음. 렌더가 60fps면 그 이상은 의미가 없다.
-int throttle_period_ms(const std::string& topic) {
+int throttle_period_ms(const std::string& wire) {
+  const std::string topic = base_topic(wire);
   if (topic == "tf") return 20;                                    // 50Hz
   if (topic == "joint_states") return 33;                          // 30Hz
   if (topic == "odom" || topic == "odometry/filtered") return 50;  // 20Hz
@@ -81,14 +87,16 @@ int throttle_period_ms(const std::string& topic) {
 }
 
 // 큐가 밀려도 절대 먼저 버리면 안 되는 프레임(지도/모델/이벤트). 고주기 표시 토픽을 먼저 버린다.
-bool keep_frame(const std::string& topic) {
+bool keep_frame(const std::string& wire) {
+  const std::string topic = base_topic(wire);
   return topic == "map" || topic == "global_costmap/costmap" ||
          topic == "local_costmap/costmap" || topic == "robot_description" ||
          topic == "tf_static" || topic == "map_list" || topic == "moveit_path" ||
          topic == "moveit_arm";
 }
 
-bool cacheable(const std::string& topic) {
+bool cacheable(const std::string& wire) {
+  const std::string topic = base_topic(wire);
   return topic == "map" || topic == "global_costmap/costmap" || topic == "local_costmap/costmap" ||
          topic == "map_list" || topic == "map_status" || topic == "map_name" ||
          topic == "slam_status" ||
@@ -493,6 +501,9 @@ void HttpServer::handle_client(int fd) {
 }
 
 bool HttpServer::serve_static(int fd, const std::string& target) {
+  if (target == "/builtin_views.json") {
+    return send_response(fd, 200, "OK", builtin_views_, "application/json; charset=utf-8");
+  }
   if (target == "/plugins.json" && manifest_) {
     return send_response(fd, 200, "OK", manifest_(), "application/json; charset=utf-8");
   }
@@ -515,7 +526,7 @@ void HttpServer::broadcast_binary(std::vector<std::uint8_t> body) {
   bool keep = topic_name && cacheable(*topic_name);
   if (topic_name && !keep) {
     std::lock_guard<std::mutex> lock(cache_mutex_);
-    keep = latched_topics_.count(*topic_name) != 0;
+    keep = latched_topics_.count(base_topic(*topic_name)) != 0;
   }
   if (topic_name) {
     const int period = throttle_period_ms(*topic_name);
@@ -587,7 +598,7 @@ void HttpServer::set_latched(const std::string& topic, bool latched) {
     latched_topics_.insert(topic);
   } else {
     latched_topics_.erase(topic);
-    cache_.erase(topic);
+    std::erase_if(cache_, [&](const auto& entry) { return base_topic(entry.first) == topic; });  // 앱마다 따로 쌓인 것까지
   }
 }
 

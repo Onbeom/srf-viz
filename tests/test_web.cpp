@@ -12,7 +12,14 @@
 #include <memory>
 #include <string>
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 #include "srf_engine/context.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/net/topic_codec.hpp"
+#include "srf_viz/web/context_link.hpp"
 #include "srf_viz/web/viz_web.hpp"
 #include "srf_viz/web/viz_web_plugins.hpp"
 
@@ -54,6 +61,50 @@ class ProbePlugin final : public VizWebPlugin {
   std::shared_ptr<Probe> probe_;
 };
 
+
+// 브라우저가 "토픽\0a,b" 로 보내면 연결된 App a · b 에게만 간다 (이름뿐이면 모두에게)
+void context_link_send_reaches_only_the_chosen_robot() {
+  using srf_engine::msgs::Twist;
+  const auto options = [](const std::string& name, const std::vector<std::uint16_t>& servers = {}) {
+    srf_engine::Context::Options o;
+    o.network.name = name;
+    o.network.host = "127.0.0.1";
+    o.network.port = 0;
+    for (const auto port : servers) o.network.add_server("127.0.0.1", port);
+    return o;
+  };
+  srf_engine::Context r1(options("tg_r1")), r2(options("tg_r2"));
+  srf_engine::Context viz(options("tg_viz", {r1.peer_network()->port(), r2.peer_network()->port()}));
+  std::atomic<int> got1{0}, got2{0};
+  auto s1 = r1.topics().subscribe<Twist>("cmd_vel_teleop", [&](const Twist&) { ++got1; }, srf_engine::QOS_COMMAND);
+  auto s2 = r2.topics().subscribe<Twist>("cmd_vel_teleop", [&](const Twist&) { ++got2; }, srf_engine::QOS_COMMAND);
+  ContextLink link(viz);
+  srf_engine::net::RpcWriter writer;
+  Twist twist;
+  twist.linear.x = 0.1;
+  srf_engine::net::find_topic_type(srf_engine::net::Kind::Twist)->encode(writer, &twist);
+  const auto frame = [&](const std::string& topic) {
+    return srf_engine::net::Frame{srf_engine::net::kFramePublish, topic, srf_engine::net::Kind::Twist, writer.data};
+  };
+  for (int i = 0; i < 100 && (got1 == 0 || got2 == 0); ++i) {  // 구독이 알려질 때까지 (대상 없이 = 모두에게)
+    assert(link.send(frame("cmd_vel_teleop")));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+  assert(got1 > 0 && got2 > 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  got1 = 0;
+  got2 = 0;
+  const auto pause = [] { std::this_thread::sleep_for(std::chrono::milliseconds(60)); };  // 명령 QoS 는 연속으로 오면 최신 것으로 합친다
+  for (int i = 0; i < 3; ++i) {
+    assert(link.send(frame(std::string("cmd_vel_teleop") + '\0' + "tg_r1")));
+    pause();
+  }
+  assert(link.send(frame(std::string("cmd_vel_teleop") + '\0' + "tg_r1,tg_r2")));
+  for (int i = 0; i < 100 && (got1 < 4 || got2 < 1); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  assert(got1 == 4 && got2 == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -94,8 +145,18 @@ int main() {
   const std::string manifest = http_get(web.port(), "/plugins.json");
   assert(manifest.find(R"("name":"probe")") != std::string::npos && manifest.find("/plugins/drive.js") != std::string::npos);
   assert(http_get(web.port(), "/plugins/none.js").find("404") != std::string::npos);
+  assert(http_get(web.port(), "/builtin_views.json").find(R"(["map","3d"])") != std::string::npos);  // 기본: 코어가 2D · 3D 를 만든다
+  {
+    srf_engine::Context no_views_context;
+    VizWebOptions no_views = options;
+    no_views.builtin_views.clear();  // 멀티 로봇 등: 코어 뷰 없음
+    VizWeb bare(no_views, registry, no_views_context);
+    assert(bare.initialize(error));
+    assert(http_get(bare.port(), "/builtin_views.json").find("[]") != std::string::npos);
+  }
   std::filesystem::remove_all(folder);
 
+  context_link_send_reaches_only_the_chosen_robot();
   std::printf("all tests passed (viz_web)\n");
   return 0;
 }

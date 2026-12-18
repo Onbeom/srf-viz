@@ -36,6 +36,9 @@ struct VizWebOptions {
   std::string www_root = SRF_VIZ_WEB_ROOT;
   // 프로젝트 www. core www보다 먼저 찾는다 (프로젝트 JS/파일 우선).
   std::string overlay_root;
+  // 코어가 스스로 만드는 뷰 (탭). 기본은 2D(map) · 3D — 로봇 한 대를 그리는 화면이다. 비우면 코어는 뷰를 하나도 만들지 않고, 플러그인이 addView 로 직접 만든다
+  // (여러 로봇을 다루는 프로젝트처럼 기본 뷰가 안 맞을 때).
+  std::vector<std::string> builtin_views{"map", "3d"};
   // 브라우저로 내보낼 토픽. 비우면 VizWeb이 기본 목록을 채운다.
   // 프로젝트/플러그인은 여기에 자기 토픽을 추가하면 된다.
   std::vector<ContextLink::TopicSpec> forward_topics;

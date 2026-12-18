@@ -16,18 +16,16 @@ export function init(host) {
   const list = element('div');
   body.append(summary, list);
 
-  // diagnostics 는 노드 · 드라이버마다 따로 오므로 status.name 별 최신 값을 합친다
-  const raw = new Map();
-  let aggregated = null;
-  let aggregatedAt = 0;
-  let toplevel = null;
-  let toplevelAt = 0;
+  // diagnostics 는 노드 · 드라이버마다 따로 오므로 status.name 별 최신 값을 합친다.
+  // 로봇이 여럿이면 같은 이름이 겹치니 낸 App ("이름(id)", 이 App 안에서 낸 것은 '') 별로 따로 모은다
+  const raw = new Map();          // origin → (name → { status, at })
+  const aggregated = new Map();   // origin → { message, at }
+  const toplevel = new Map();     // origin → { status, at }
   const open = new Set();  // 다시 그려도 펼친 항목은 그대로
 
-  function item(status, label, depth) {
+  function item(status, label, depth, key = status.name || label) {
     const details = element('details', 'diag');
     details.style.marginLeft = depth ? '14px' : '0';
-    const key = status.name || label;
     details.open = open.has(key);
     details.addEventListener('toggle', () => (details.open ? open.add(key) : open.delete(key)));
     const title = element('summary', 'name', `${label} [${LEVELS[status.level] ?? status.level}]`);
@@ -42,47 +40,50 @@ export function init(host) {
 
   function render() {
     const now = Date.now();
-    const useAgg = aggregated && now - aggregatedAt < AGG_FRESH_MS;
-    const source = useAgg ? 'diagnostics_agg' : 'diagnostics (직접 모음)';
-    if (toplevel && now - toplevelAt < AGG_FRESH_MS) {
-      summary.textContent = `전체: ${LEVELS[toplevel.level] ?? toplevel.level} · ${source}`;
-      summary.style.color = levelColor(toplevel.level);
-    } else {
-      summary.textContent = `전체 상태 없음 (diagnostic_aggregator 가 없다) · ${source}`;
-      summary.style.color = 'var(--muted)';
-    }
+    const origins = [...new Set([...raw.keys(), ...aggregated.keys(), ...toplevel.keys()])].sort();
+    const parts = [];
     list.replaceChildren();
-    if (useAgg) {
-      // "/<그룹>" 요약 다음에 "/<그룹>/<이름>" 항목들
-      let group = '';
-      for (const status of aggregated.status || []) {
-        if (group && status.name.startsWith(group + '/')) {
-          list.append(item(status, status.name.slice(group.length + 1), 1));
-        } else {
-          group = status.name;
-          list.append(item(status, status.name.replace(/^\//, ''), 0));
+    for (const origin of origins) {
+      const prefix = origin ? `${origin} ` : '';
+      const agg = aggregated.get(origin);
+      const useAgg = agg && now - agg.at < AGG_FRESH_MS;
+      const top = toplevel.get(origin);
+      parts.push(`${origin || '전체'}: ${top && now - top.at < AGG_FRESH_MS ? LEVELS[top.status.level] ?? top.status.level : '상태 없음'} (${useAgg ? 'agg' : '직접 모음'})`);
+      if (origin) list.append(element('div', 'muted', origin));  // 로봇 구분 머리글: 이름(id)
+      if (useAgg) {
+        // "/<그룹>" 요약 다음에 "/<그룹>/<이름>" 항목들
+        let group = '';
+        for (const status of agg.message.status || []) {
+          if (group && status.name.startsWith(group + '/')) {
+            list.append(item(status, status.name.slice(group.length + 1), 1, prefix + status.name));
+          } else {
+            group = status.name;
+            list.append(item(status, status.name.replace(/^\//, ''), 0, prefix + status.name));
+          }
+        }
+      } else {
+        const ordered = [...(raw.get(origin) || new Map()).entries()].sort(([a], [b]) => a.localeCompare(b));
+        for (const [name, entry] of ordered) {
+          const status = now - entry.at > RAW_STALE_MS ? { ...entry.status, level: 3 } : entry.status;
+          list.append(item(status, name, 0, prefix + name));
         }
       }
-    } else {
-      const ordered = [...raw.entries()].sort(([a], [b]) => a.localeCompare(b));
-      for (const [name, entry] of ordered) {
-        const status = now - entry.at > RAW_STALE_MS ? { ...entry.status, level: 3 } : entry.status;
-        list.append(item(status, name, 0));
-      }
     }
+    const worst = [...toplevel.values()].filter((entry) => now - entry.at < AGG_FRESH_MS).reduce((level, entry) => Math.max(level, entry.status.level), -1);
+    summary.textContent = parts.length ? parts.join(' · ') : '진단 없음';
+    summary.style.color = worst < 0 ? 'var(--muted)' : levelColor(worst);
     if (!list.children.length) list.append(element('div', 'muted', 'diagnostics 없음'));
   }
 
-  host.onTopic('diagnostics', (message) => {
-    for (const status of message.status || []) raw.set(status.name || '-', { status, at: Date.now() });
+  host.onTopic('diagnostics', (message, origin = '') => {
+    if (!raw.has(origin)) raw.set(origin, new Map());
+    for (const status of message.status || []) raw.get(origin).set(status.name || '-', { status, at: Date.now() });
   });
-  host.onTopic('diagnostics_agg', (message) => {
-    aggregated = message;
-    aggregatedAt = Date.now();
+  host.onTopic('diagnostics_agg', (message, origin = '') => {
+    aggregated.set(origin, { message, at: Date.now() });
   });
-  host.onTopic('diagnostics_toplevel_state', (status) => {
-    toplevel = status;
-    toplevelAt = Date.now();
+  host.onTopic('diagnostics_toplevel_state', (status, origin = '') => {
+    toplevel.set(origin, { status, at: Date.now() });
   });
 
   // 메시지마다 다시 그리면 펼친 항목을 누르기 어렵다 → 1초마다

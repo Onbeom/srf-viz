@@ -48,6 +48,8 @@ class HttpServer {
     text_on_connect_ = std::move(handler);
   }
 
+  void set_builtin_views(std::string json) { builtin_views_ = std::move(json); }
+
  private:
   struct Client;
   void accept_loop();
@@ -62,6 +64,7 @@ class HttpServer {
   SendHandler send_frame_;
   ManifestHandler manifest_;
   TextHandler text_handler_;
+  std::string builtin_views_ = R"(["map","3d"])";  // GET /builtin_views.json — 코어가 만들 뷰 (app.js 가 뷰를 만들기 전에 읽는다)
   std::function<std::string()> text_on_connect_;
   std::atomic<bool> stopping_{false};
   int listen_fd_ = -1;
