@@ -22,6 +22,7 @@
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 #include "srf_engine/net/net_protocol.hpp"
@@ -260,9 +261,7 @@ HttpServer::~HttpServer() {
     return;
   }
   if (listen_fd_ >= 0) {
-    ::shutdown(listen_fd_, SHUT_RDWR);
-    ::close(listen_fd_);
-    listen_fd_ = -1;
+    ::shutdown(listen_fd_, SHUT_RDWR);  // accept 를 깨운다. 닫기는 accept 스레드가 끝난 뒤: 읽는 중에 닫고 -1 을 쓰면 경쟁이고, 그 번호가 다시 쓰일 수 있다
   }
   {
     std::lock_guard<std::mutex> lock(clients_mutex_);
@@ -275,6 +274,10 @@ HttpServer::~HttpServer() {
   }
   if (accept_thread_.joinable()) {
     accept_thread_.join();
+  }
+  if (listen_fd_ >= 0) {
+    ::close(listen_fd_);
+    listen_fd_ = -1;
   }
   {
     std::lock_guard<std::mutex> lock(threads_mutex_);
@@ -329,10 +332,15 @@ void HttpServer::accept_loop() {
     socklen_t length = sizeof(peer);
     const int fd = ::accept(listen_fd_, reinterpret_cast<sockaddr*>(&peer), &length);
     if (fd < 0) {
-      if (errno == EINTR) {
+      if (errno == EINTR || errno == ECONNABORTED) {
         continue;
       }
-      break;
+      if (stopping_.load() || errno == EBADF || errno == EINVAL) {
+        break;  // 닫힌 소켓
+      }
+      // fd 가 모자라다 (EMFILE) 등 지나가는 오류: 여기서 끝내면 서버가 다시는 접속을 받지 못한다
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+      continue;
     }
     int enabled = 1;
     (void)::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled));

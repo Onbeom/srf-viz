@@ -81,7 +81,8 @@ class Reader {
   f32() { const value = this.view.getFloat32(this.offset, true); this.offset += 4; return value; }
   f64() { const value = this.view.getFloat64(this.offset, true); this.offset += 8; return value; }
   str() {
-    const length = this.u16();
+    let length = this.u16();
+    if (length === 0xffff) length = this.u32();  // 65535 바이트부터: 길이 u32 가 뒤따른다 (rpc_codec.hpp)
     const bytes = new Uint8Array(this.view.buffer, this.view.byteOffset + this.offset, length);
     this.offset += length;
     return textDecoder.decode(bytes);
@@ -108,8 +109,9 @@ class Writer {
   }
   str(value) {
     const bytes = textEncoder.encode(value);
-    this.u16(bytes.length);
-    this.data.push(...bytes);
+    if (bytes.length < 0xffff) this.u16(bytes.length);
+    else { this.u16(0xffff); this.u32(bytes.length); }
+    for (const byte of bytes) this.data.push(byte);  // push(...bytes) 는 큰 문자열에서 인자 수 한도에 걸린다
   }
   bytes(value) { this.data.push(...value); }
   result() { return new Uint8Array(this.data); }
