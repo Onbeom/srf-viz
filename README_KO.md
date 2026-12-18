@@ -135,9 +135,13 @@ target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz:
 | `W/A/S/D` 또는 방향키 | 주행(`cmd_vel` publish) |
 | `Q` / `Z` | 주행 속도 ×1.25 / ÷1.25 |
 | `F` / `L` | 로봇 따라가기 / lidar 표시 |
+| `C` | 전체 보기 카메라 |
+| 목표 도구: 끌기 · 표식 끌기(`Shift` / `Ctrl`) · `Enter` | 로봇의 지금 높이에 3D 목표를 놓고 방향 지정 · 옮기기(높이 / 방향) · 보내기 |
 | 드래그 · 휠 | 회전 · 이동 · 확대/축소 |
 
 ![recycling-ws 시뮬레이터에 붙은 Qt 뷰어: 지도, costmap, 로봇 모델, teleop 패널](docs/images/qt.jpg)
+
+costmap 표시를 켜면 `<global|local>_costmap/costmap_voxels`(`PointCloud2`)도 그린다: 장애물 점은 자홍 껍질, 팽창은 옅은 안개(CPU 로 그리며 깊이 정렬 없음). HUD 에 로봇의 `x y z yaw` 가 나온다. 목표 표식을 받아 보내는 것은 내비게이션 패널(srf-nav)이다.
 
 패널: [docs/qt-plugins.md](docs/qt-plugins.md).
 
@@ -152,6 +156,8 @@ target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz:
 ![웹 뷰어 2D: 구역·마커가 있는 recycling-ws 지도, 로봇, scan, plugin 패널](docs/images/web-2d.jpg)
 
 ![웹 뷰어 3D: 같은 로봇의 URDF mesh, TF, 지도 점](docs/images/web-3d.jpg)
+
+웹의 3D 점(지도, 3D 지도 표면, 포인트 클라우드)은 WebGL(GPU)로 그리고, WebGL 이 없으면 Canvas 2D 로 그린다. 바퀴 로봇은 `teleop`, 나는 로봇은 `teleop_drone`(웹에만 있음: 옆 `U`/`O`, 위아래 `I`/`K`) 패널을 고른다.
 
 작은 C++ gateway(Qt 없음)가 페이지를 서비스하고, topic·명령·JSON RPC 를 WebSocket 으로 중계한다. 모든 패널은 JS plugin(`www/plugins/*.js`)이고 C++ 쪽 짝인 `srf_viz::web::VizWebPlugin` 이 있다. 이 클래스의 `configure()` 가 패널에 필요한 topic, RPC, static 폴더를 추가한다 — Qt plugin, 터미널 plugin 과 같은 구조다. 자세한 내용: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
 

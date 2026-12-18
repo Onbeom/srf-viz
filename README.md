@@ -135,9 +135,13 @@ Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, 
 | `W/A/S/D` or arrow keys | Drive (publishes `cmd_vel`) |
 | `Q` / `Z` | Drive speed ×1.25 / ÷1.25 |
 | `F` / `L` | Follow robot / show lidar |
+| `C` | Overview camera |
+| Goal tool: drag · drag the marker (`Shift` / `Ctrl`) · `Enter` | Place a 3D goal at the robot's height and set its heading · move it (height / heading) · send |
 | Drag · wheel | Rotate · pan · zoom |
 
 ![Qt viewer attached to the recycling-ws simulator: map, costmaps, robot model, teleop panel](docs/images/qt.jpg)
+
+With a costmap display on, `<global|local>_costmap/costmap_voxels` (`PointCloud2`) is drawn too: lethal points as a magenta shell, inflation as faint haze (CPU-drawn, no depth sorting). The HUD shows the robot's `x y z yaw`. The goal marker is filled and sent by a navigation panel (srf-nav).
 
 Panels: [docs/qt-plugins.md](docs/qt-plugins.md).
 
@@ -152,6 +156,8 @@ Panels: [docs/qt-plugins.md](docs/qt-plugins.md).
 ![Web viewer, 2D: the recycling-ws map with zones and markers, the robot, the scan and plugin panels](docs/images/web-2d.jpg)
 
 ![Web viewer, 3D: the same robot with its URDF mesh, TF and map points](docs/images/web-3d.jpg)
+
+3D points (map, 3D map surface, point clouds) are drawn with WebGL on the GPU, falling back to Canvas 2D. Pick the `teleop` panel for wheeled robots, `teleop_drone` for flying ones (web only: sideways `U`/`O`, up/down `I`/`K`).
 
 A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON RPC over WebSocket; every panel is a JS plugin (`www/plugins/*.js`) with a C++ side, `srf_viz::web::VizWebPlugin`, whose `configure()` adds the topics, RPCs and static folder the panel needs — the same shape as the Qt and terminal plugins. Details: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
 

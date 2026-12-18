@@ -368,6 +368,7 @@ function applyTransforms(transforms) {
       y: transform.translation.y,
       z: transform.translation.z,  // 높이 (나는 로봇: base_footprint → base_link). 기울기 (roll · pitch) 는 보지 않는다
       yaw: yawOf(transform.rotation),
+      q: transform.rotation,  // 회전 전체 — 기울어진 프레임 (카메라) 의 점을 3D 로 옮길 때 (frameTransform3d)
     });
   }
 }
@@ -398,6 +399,34 @@ function transformPoint(transform, x, y) {
   const cos = Math.cos(transform.yaw);
   const sin = Math.sin(transform.yaw);
   return { x: transform.x + cos * x - sin * y, y: transform.y + sin * x + cos * y };
+}
+
+// frame → 고정 frame (map, 없으면 frameTransform 처럼 odom) 의 3D 변환 {r: 3×3 행 우선, t: [x, y, z]} — 기울기 (roll · pitch) 도 담는다
+function frameTransform3d(frame) {
+  const chain = (target) => {
+    let r = [1, 0, 0, 0, 1, 0, 0, 0, 1], t = [0, 0, 0], at = frame;
+    for (let depth = 0; at !== target; ++depth) {
+      const link = state.tf.get(at);
+      if (!link || depth > 64) return null;
+      const { x: qx, y: qy, z: qz, w: qw } = link.q || { x: 0, y: 0, z: Math.sin(link.yaw / 2), w: Math.cos(link.yaw / 2) };
+      const m = [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw),
+        2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw),
+        2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)];
+      const nr = [], nt = [];
+      for (let i = 0; i < 3; ++i) {  // 부모 ← 자식: m · (r, t) + 그 링크의 자리
+        for (let j = 0; j < 3; ++j) nr[i * 3 + j] = m[i * 3] * r[j] + m[i * 3 + 1] * r[3 + j] + m[i * 3 + 2] * r[6 + j];
+        nt[i] = m[i * 3] * t[0] + m[i * 3 + 1] * t[1] + m[i * 3 + 2] * t[2] + [link.x, link.y, link.z || 0][i];
+      }
+      r = nr, t = nt, at = link.parent;
+    }
+    return { r, t };
+  };
+  if (!frame) return null;
+  const inMap = chain('map');
+  if (inMap) return inMap;
+  const slam = state.latest.get('slam_status');
+  if (slam && slam.data === 'localization') return null;
+  return chain('odom');
 }
 
 function frameTransform(frame) {
@@ -1532,6 +1561,7 @@ const host = {
   lookup,
   // frame → 고정 frame (map, 없으면 odom) 에서의 {x, y, yaw}. 2D 표시가 메시지 frame 을 옮길 때 쓴다
   frameTransform,
+  frameTransform3d,
   transformPoint,
   yawOf,
   mat4Apply,
@@ -1647,6 +1677,10 @@ for (const side of ['left', 'right']) {
 const displays = [
   ['grid', 'Grid', '#3a4352'],
 ];
+
+// 3D 점 크기 배수 (3D 화면의 슬라이더, 이 브라우저의 localStorage). shortcut: WebGL 이 없을 때의 CPU 그리기는 안 따른다
+let pointScale = 1;
+try { pointScale = Number(localStorage.getItem('srf.pointScale')) || 1; } catch { /* 저장소가 없으면 1 */ }
 
 function addDisplay(key, label, color) {
   const wrapper = document.createElement('label');
@@ -1836,6 +1870,21 @@ const canvas3d = document.createElement('canvas');
 canvas3d.id = 'scene3d';
 view3d.panel.append(canvas3d);
 const context3d = canvas3d.getContext('2d');
+{  // 3D 화면 오른쪽 아래: 점 크기
+  const wrapper = document.createElement('label');
+  wrapper.style.cssText = 'position:absolute;right:8px;bottom:8px;z-index:3;display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:6px;background:rgba(8,11,16,0.82);border:1px solid var(--line);color:var(--muted);font-size:12px';
+  const slider = Object.assign(document.createElement('input'), { type: 'range', min: '0.25', max: '4', step: '0.25', value: String(pointScale) });
+  slider.style.width = '120px';
+  const value = document.createElement('span');
+  value.textContent = pointScale + '×';
+  slider.addEventListener('input', () => {
+    pointScale = Number(slider.value);
+    value.textContent = pointScale + '×';
+    try { localStorage.setItem('srf.pointScale', slider.value); } catch { /* 이번만 */ }
+  });
+  wrapper.append(document.createTextNode('점 크기'), slider, value);
+  view3d.panel.append(wrapper);
+}
 
 
 const view = { cx: 0, cy: 0, scale: 60 };
@@ -2553,7 +2602,7 @@ void main() {
     gl.uniform4f(u.camera, cam.tx, cam.ty, cam.yaw, cam.pitch);
     gl.uniform4f(u.lens, cam.distance, Math.min(info.width, info.height) * 0.95, info.width, info.height);
     const [k, min, max] = points.size || [14, 1.5, 4];
-    gl.uniform4f(u.size, k, min, max, ratio);
+    gl.uniform4f(u.size, k * pointScale, min * pointScale, max * pointScale, ratio);
     const solid = Math.min(points.solid ?? points.count, points.count);
     gl.uniform1f(u.soft, 0);
     if (solid) gl.drawArrays(gl.POINTS, 0, solid);

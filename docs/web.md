@@ -74,7 +74,10 @@ Unknown arguments are an error. Unlike the `srf` command, it does not read the `
 | Click | Goes to the plugin map tool that is active (srf-nav: goal, Initialpose Estimate, waypoints when a mode is selected in Navigation) | — |
 | `W/A/S/D` | Drive (`cmd_vel_teleop`) | 〃 |
 | `F` | Toggle follow robot | 〃 |
+| `PageUp` / `PageDown`, `Shift`+wheel | — | Raise / lower the point looked at |
 | `Q` / `Z` | Drive speed ×1.25 / ÷1.25 (Teleop sliders follow) | 〃 |
+
+The top left of both views shows the robot's pose (`x y z yaw` of `base_link` in `map`, or in `odom`, marked, when there is no `map → odom`). Heights come from TF; roll and pitch are ignored.
 
 The current tab, Displays and follow state are kept in the URL (`?view=map&tab=navigation&displays=grid,map,…&follow=1`), so they survive a reload.
 
@@ -110,7 +113,7 @@ A single WebSocket (`/ws`) carries both **binary** and **text** frames.
 | Browser → gateway | binary `kFramePublish = 2` | Published by the browser (`cmd_vel_teleop` Twist, JointState …). The gateway publishes to its local Context → PeerNetwork → robot. Twist uses `QOS_COMMAND`, everything else `QOS_DEFAULT` |
 | Both | text | JSON RPC requests and responses, RPC events, robot status `{"type":"robot","connected":true}` |
 
-`kind` is the message type number: Twist 1, String 2, TF 3, Scan 4, Imu 5, Odometry 6, JointState 7, Grid 8, Path 9, Diagnostics 10, Log 11, Pose 12, PoseCov 13, Empty 14, Bool 15, Image 17, ParameterEvent 18, MapMarkers 19 (1–63 reserved for SRF, 64–255 user types).
+`kind` is the message type number: Twist 1, String 2, TF 3, Scan 4, Imu 5, Odometry 6, JointState 7, Grid 8, Path 9, Diagnostics 10, Log 11, Pose 12, PoseCov 13, Empty 14, Bool 15, Image 17, ParameterEvent 18, MapMarkers 19, DiagnosticStatus 20, PointCloud2 21 (1–63 reserved for SRF, 64–255 user types).
 
 ### Forwarded topics (forward_topics)
 
@@ -124,6 +127,8 @@ On startup the gateway subscribes to a default list and forwards it to browsers:
 - Browser plugins can also add topics at runtime via the RPC `topic/register` (source = plugin name).
 - For **latched** QoS topics (maps, status strings, `tf_static` …) the gateway holds the last value and sends it **immediately even to browsers that connect late** (`tf_static` arrives split per publisher, so up to 64 of them are kept). The cache is cleared when the robot disconnects.
 - High-rate topics are thinned to the display rate: `tf` 50 Hz, `joint_states` 30 Hz, `odom`·`odometry/filtered` 20 Hz, `local_plan` 10 Hz. With no browser connected, frames are not even built.
+
+Strings in binary payloads use a `u16` length; from 65535 bytes on, `0xFFFF` + `u32` length (same as the engine's `rpc_codec`).
 
 ### JSON RPC
 
@@ -232,14 +237,19 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 | `rpc(method, params, timeoutMs=10000)` → `Promise` | JSON RPC (rejects on failure) |
 | `onEvent(name, cb)` → dispose function | Receive events during RPC processing |
 | `getParameters(node, names)`, `setParameters(node, params)`, `describeParameters(node, names)` | `params/get` · `params/set` · `params/describe` |
-| `sendTwist(topic, linear, angular)`, `sendJointState(topic, names, positions)` | Publish from the browser |
-| `setTeleopSpeed(linear, angular)` | Speed shared by keyboard and Teleop (0.03–0.30, 0.2–1.8) |
+| `sendTwist(topic, linear, angular, lateral = 0, vertical = 0)`, `sendJointState(topic, names, positions)` | Publish from the browser |
+| `setTeleopSpeed(linear, angular)` | Speed shared by keyboard and Teleop (0.03–0.30, 0.2–1.8; linear up to 1.0 after `enableDroneKeys()`) |
+| `onTeleopSpeed(cb)` | Called as `cb(linear, angular)` when `Q`/`Z` change the speed |
+| `enableDroneKeys()` | Add keyboard `U`/`O` (sideways) and `I`/`K` (up/down) |
+| `topicInfo(name)` | `{name, kind, qos, source, subscribed}` as the gateway knows it |
 | `sendBinary(topic, kind, payload)`, `Writer` | Publish a binary message (`Writer` builds the payload; kind = `net_protocol` Kind) |
-| `robotPose()`, `lookup(target, source)`, `frameTransform(frame)`, `transformPoint(t, x, y)`, `yawOf(q)`, `tfFrames()` | Poses from the TF buffer `{x, y, yaw}` (`frameTransform`: frame → map, or odom) |
+| `robotPose()`, `lookup(target, source)`, `frameTransform(frame)`, `transformPoint(t, x, y)`, `yawOf(q)`, `tfFrames()` | Poses from the TF buffer `{x, y, z, yaw}` (`frameTransform`: frame → map, or odom) |
 | `urdfPrimitives(filter, visual)`, `urdfMeshItems(filter, visual)`, `urdfBoxes(filter)`, `urdfLinkFrames()`, `urdfJointAxes()`, `armPoints()`, `isArmLink(name)`, `mat4Apply(m, p)` | URDF information |
 | `draw.arrow2d`, `draw.grid2d(msgOrTopic, builder, alpha)`, `draw.grid3d`, `draw.box3d`, `draw.primitive3d`, `draw.mesh3d` | Drawing helpers for `draw2d` / `draw3d` |
 | `fitMap()`, `toast(text)`, `settings` | Fit the view to the displays' `bounds()`, notification, Displays settings object |
 | `setArmTorque(on)`, `stopArm()`, `resetArm(target)`, `beep(freq, dur)` | Arm and buzzer RPCs (`arm/*`, `buzzer` — work only in projects that register those RPCs) |
+
+Inside `draw3d`, `info.drawPoints(points)` draws large point sets on the GPU (WebGL) with `points = {key, xyz: Float32Array, color: Uint8Array, channels: 3|4, count, frame: {x, y, z, yaw}, size: [k, min, max], solid}`. `key` is unique per plugin buffer; point size is `clamp(k / depth, min, max)` px; points after the first `solid` ones are drawn as soft translucent haze. It returns `false` when WebGL is unavailable, so the plugin must then draw with Canvas 2D.
 
 `util.js` provides `element`, `row`, `button`, `buttonRow`, `input`, `select`, `setLevel` and `parseFields` for building panels quickly.
 
@@ -294,7 +304,7 @@ target_link_libraries(my_viz_web PRIVATE srf_viz::web)
 
 - **No authentication**: the web server itself has no login. With `--bind 0.0.0.0` (the default), anyone on the same network can open it and drive the robot. On untrusted networks use `--bind 127.0.0.1` + an SSH tunnel. It does not do HTTPS itself either (put a reverse proxy in front and connect via `wss://`).
 - Keyboard and Teleop publish on `cmd_vel_teleop` (twist_mux teleop priority). In apps without twist_mux (e.g. the simulator demo) the robot will not move.
-- Topics without a supported kind (types with no codec) cannot be forwarded. Also, the browser (`decodeFrame` in `app.js`) **decodes only built-in kinds (1–19)** — user types (64–255) reach the gateway but arrive at plugins as `null`. The easiest way to ship your own data is a String (JSON) topic.
+- Topics without a supported kind (types with no codec) cannot be forwarded. Also, the browser (`decodeFrame` in `app.js`) **decodes only built-in kinds** — user types (64–255) reach the gateway but arrive at plugins as `null`. The easiest way to ship your own data is a String (JSON) topic.
 - srf-nav's Navigation panel reads parameters of the `global_costmap`/`local_costmap` nodes, so without a navigation stack it shows an error message (first image above).
 
 ## Related documents
