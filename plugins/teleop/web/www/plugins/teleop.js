@@ -4,7 +4,50 @@ import { button, buttonRow, row } from './util.js';
 export function init(host) { buildTeleop(host, 'Teleop', false); }
 
 export function buildTeleop(host, title, drone) {
-  const body = host.addPanel(title);
+  // 로봇 여럿: 체크한 로봇들에게 동시에 보낸다 (아무도 안 고르면 아무것도 안 나간다). 로봇 한 대 ws 는 목록이 숨고 지금까지처럼
+  const body = host.addPanel(title, { allRobots: true });
+  const robotList = document.createElement('div');
+  const target = document.createElement('div');
+  target.className = 'muted';
+  body.append(robotList, target);
+  const checked = new Set();  // 꼬리표 "이름(id)"
+  let listSignature = '';
+  const applyTargets = () => {
+    const next = (host.robots?.() ?? []).length < 2 ? null : [...checked];
+    // 같으면 그대로: setTeleopTargets 는 바꿀 때마다 이전 대상에 정지를 보낸다 (1초마다 부르면 주행이 끊긴다)
+    if (JSON.stringify(next) !== JSON.stringify(host.getTeleopTargets())) host.setTeleopTargets(next);
+  };
+  const showTarget = () => {
+    const robots = host.robots?.() ?? [];
+    const many = robots.length > 1;
+    for (const origin of [...checked]) if (!robots.some((robot) => robot.origin === origin)) checked.delete(origin);
+    robotList.hidden = target.hidden = allStop.hidden = !many;
+    const signature = robots.map((robot) => robot.origin + robot.label).join('|') + '#' + [...checked].join(',');
+    if (signature !== listSignature) {
+      listSignature = signature;
+      robotList.replaceChildren(...robots.map((robot) => {
+        const label = document.createElement('label');
+        label.className = 'field';
+        label.style.justifyContent = 'flex-start';
+        label.style.gap = '8px';
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = checked.has(robot.origin);
+        box.addEventListener('change', () => {
+          release();  // 대상이 바뀌면 몰던 것을 먼저 세운다
+          if (box.checked) checked.add(robot.origin); else checked.delete(robot.origin);
+          applyTargets();
+          showTarget();
+        });
+        label.append(box, document.createTextNode(robot.label));
+        return label;
+      }));
+    }
+    target.textContent = checked.size
+      ? `→ ${[...checked].map((origin) => host.robotLabel(origin)).join(', ')} 에게 동시에 보낸다`
+      : '몰 로봇을 체크하세요 (여럿 = 동시에) — 고를 때까지 버튼 · 키보드가 아무 명령도 안 보낸다';
+    target.style.color = checked.size ? '' : '#f0b04a';
+  };
   const speed = row(body, 'speed');
   const linearInput = document.createElement('input');
   linearInput.type = 'range';
@@ -118,6 +161,21 @@ export function buildTeleop(host, title, drone) {
     bind(up, () => 0, () => 0, () => 0, speed);
     bind(down, () => 0, () => 0, () => 0, () => -speed());
   }
+
+  // 전체 정지: 고른 로봇과 상관없이 붙은 모든 로봇을 세운다 (로봇 여럿일 때만 보인다)
+  const allStop = button(buttonRow(body), '전체 정지 (붙은 모든 로봇)', () => {
+    const keep = host.getTeleopTargets();
+    host.setTeleopTargets((host.robots?.() ?? []).map((robot) => robot.origin));
+    host.sendTwist('cmd_vel_teleop', 0, 0);
+    host.setTeleopTargets(keep);
+  }, 'danger');
+  // 다른 곳에서 로봇을 고르면 (패널 "로봇" · 화면 안 이름) 그 로봇을 체크에 더한다 — 고른 로봇을 바로 몰 수 있게
+  const addFocus = () => { const focus = host.focusRobot?.(); if (focus && !checked.has(focus)) { checked.add(focus); applyTargets(); } };
+  window.addEventListener('robot-focus', () => { addFocus(); showTarget(); });
+  setInterval(() => { applyTargets(); showTarget(); }, 1000);
+  addFocus();
+  applyTargets();
+  showTarget();
 
   // 포인터 업이 버튼 밖에서 발생해도 반드시 정지한다. (버튼이 눌린 채
   // timer가 계속 도는 것을 막는 안전장치)

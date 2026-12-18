@@ -374,7 +374,10 @@ aside {
   left: 8px;
   z-index: 3;
   display: flex;
-  flex-wrap: wrap;  /* 탭이 많으면 (로봇별 뷰) 줄을 바꾼다 — 오른쪽 #view-tools 와 겹치지 않게 */
+  flex-wrap: nowrap;  /* 탭이 많아도 (로봇별 뷰) 한 줄 — 줄을 바꾸면 뷰를 가린다. 넘치면 옆으로 민다 */
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #3a4556 transparent;
   max-width: 48%;
   gap: 4px;
   padding: 3px;
@@ -388,8 +391,11 @@ aside {
   right: 8px;
   z-index: 4;
   display: none;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-wrap: nowrap;  /* 탭처럼 한 줄, 넘치면 옆으로 민다 */
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #3a4556 transparent;
+  justify-content: flex-start;  /* flex-end 는 넘칠 때 앞쪽이 잘려 밀어도 안 보인다 */
   gap: 4px;
   max-width: 50%;
   padding: 3px;
@@ -398,6 +404,7 @@ aside {
   border: 1px solid var(--line);
 }
 .view-tool {
+  flex-shrink: 0;
   padding: 4px 9px;
   border-radius: 4px;
   border: 1px solid transparent;
@@ -412,6 +419,8 @@ aside {
   border-color: #2f8a59;
 }
 .view-tab {
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 4px 10px;
   border-radius: 4px;
   border: 1px solid transparent;

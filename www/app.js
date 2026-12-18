@@ -1043,6 +1043,8 @@ function sendJointState(topicName, names, positions) {
 let teleopTargets = null;
 function sendTwist(topicName, linear, angular, lateral = 0, vertical = 0) {
   if (teleopTargets && teleopTargets.length === 0) return false;
+  // 로봇 여럿인데 아무도 안 골랐다: 모두에게 가면 위험하다 — 다른 패널처럼 "로봇" 에서 고른 로봇에게만 몬다
+  if (!teleopTargets && !state.focus && robots.size > 1) return false;
   const writer = new Writer();
   writer.f64(linear); writer.f64(lateral); writer.f64(vertical);
   writer.f64(0); writer.f64(0); writer.f64(angular);
@@ -1153,8 +1155,7 @@ const viewRobotSelection = new Map();
 function viewSelection(id = activeView) {
   if (!viewRobotSelection.has(id)) {
     const robotView = robotViews.get(id);
-    const pick = viewRegistry.get(id)?.robots === 'pick';  // 고르는 뷰 (Teleop): 처음엔 아무도 — 안 고르면 아무 명령도 안 나간다
-    viewRobotSelection.set(id, pick ? new Set() : robotView && robotView.robot !== ALL_ROBOTS ? new Set([resolveRobot(robotView.robot)]) : null);
+    viewRobotSelection.set(id, robotView && robotView.robot !== ALL_ROBOTS ? new Set([resolveRobot(robotView.robot)]) : null);
   }
   return viewRobotSelection.get(id);
 }
@@ -1171,10 +1172,9 @@ function renderViewRobots() {
   if (!box) return;
   const mode = viewMode();
   const kind = viewRegistry.get(activeView)?.robots ?? (mode === 'map' || mode === '3d' ? 'scene' : 'target');
-  box.hidden = kind === 'none' || robots.size < (kind === 'pick' ? 1 : 2);  // 고르는 뷰 (Teleop) 는 로봇 한 대여도 골라야 보낸다
+  box.hidden = robots.size < 2 || kind === 'none';
   if (box.hidden) return;
   const scene = kind === 'scene';
-  const pick = kind === 'pick';
   const selection = viewSelection();
   const list = [...robots.values()].sort((a, b) => a.origin.localeCompare(b.origin));
   const signature = activeView + '#' + kind + '#' + state.focus + '#' + list.map((robot) => `${robot.origin}:${robotLabel(robot.origin)}:${!selection || selection.has(robot.origin)}:${performance.now() - robot.at < 5000}`).join('|');
@@ -1183,7 +1183,7 @@ function renderViewRobots() {
   box.replaceChildren();
   const title = document.createElement('div');
   title.className = 'view-robots-title';
-  title.textContent = scene ? '로봇 (체크: 그리기 · 이름: 명령 대상)' : pick ? '로봇 (체크: 명령 받을 로봇 · 여럿 = 동시에)' : '로봇 (누르면 이 화면 · 명령 대상)';
+  title.textContent = scene ? '로봇 (체크: 그리기 · 이름: 명령 대상)' : '로봇 (누르면 이 화면 · 명령 대상)';
   box.append(title);
   for (const robot of list) {
     const row = document.createElement('div');
@@ -1195,8 +1195,7 @@ function renderViewRobots() {
     check.addEventListener('change', () => {
       const next = new Set(viewSelection() ?? robots.keys());
       if (check.checked) next.add(robot.origin); else next.delete(robot.origin);
-      viewRobotSelection.set(activeView, next.size === robots.size && !pick ? null : next);
-      window.dispatchEvent(new CustomEvent('view-robots', { detail: { view: activeView, robots: [...next] } }));
+      viewRobotSelection.set(activeView, next.size === robots.size ? null : next);
       renderViewRobots();
     });
     const dot = document.createElement('span');
@@ -1207,7 +1206,7 @@ function renderViewRobots() {
     name.textContent = robotLabel(robot.origin) + (robot.origin === state.focus ? ' ◀ 대상' : '');
     name.title = `${robot.origin} — 누르면 SLAM · Navigation · 장치 패널 · Teleop 키보드의 대상이 된다`;
     name.addEventListener('click', () => setFocusRobot(robot.origin));
-    if (scene || pick) row.append(check);
+    if (scene) row.append(check);
     row.append(dot, name);
     box.append(row);
   }
@@ -1845,7 +1844,7 @@ const host = {
   settings: state.settings,
   // 가운데 화면 탭. 로봇 여럿이면 화면 안 (왼쪽 아래) 에 로봇 상자가 저절로 붙는다 —
   //   robots: 'scene' (2D · 3D: 체크 = 그리기 · 이름 = 대상) · 'target' (기본: 이름 = 이 화면이 보일 로봇 · 명령 대상) ·
-  //   'pick' (체크 = 고른 로봇들, 처음엔 아무도 — Teleop) · 'none' (로봇 목록 자체를 보이는 탭: Robots · Apps)
+  //   'none' (로봇 목록 자체를 보이는 탭: Robots · Apps)
   addView({ id, title, robots: robotsMode }) {
     const viewId = id || title;
     if (!viewId) {
@@ -1921,10 +1920,7 @@ const host = {
     return found || null;
   },
   //   view(id): 가운데 화면 탭 { id, tab, panel, activate() } — 코어 2D 는 'map', 3D 는 '3d', 로봇 뷰는 'map@이름(id)' · '3d@…'
-  view(id) { return viewRegistry.get(id) || null; },
-  //   viewRobots(id): 그 뷰의 화면 안 로봇 상자에서 체크한 로봇 (꼬리표 목록, null = 모두). 바뀌면 'view-robots' 이벤트 {view, robots}
-  viewRobots(id) { const selection = viewSelection(id); return selection ? [...selection] : null; },
-  views() { return [...viewRegistry.values()]; },
+  view(id) { return viewRegistry.get(id) || null; },  views() { return [...viewRegistry.values()]; },
   controlPanel: () => $('control-panel-panels'),
   // 패널 맨 위에 "로봇" 고르기 (붙은 로봇이 둘 이상일 때만 보인다). 고르면 보는 로봇이 바뀐다 — 장치 패널 (OpenCR · LDS · RealSense …) 은
   //   보는 로봇의 값을 보이고, 그 패널의 버튼 (파라미터 · rpc) 도 그 로봇에게 간다. 보는 로봇이 바뀌면 'robot-focus' 이벤트가 온다
@@ -3070,12 +3066,14 @@ function draw3dScene(width, height) {
   const info = { project3d, camera: camera3d, width, height };
   info.drawPoints = (points) => (gpuPoints ? gpuPoints(points, info) : false);
   placedTags = [];
-  for (const robot of drawnRobots()) withRobot(robot, () => {  // 로봇마다 그 로봇의 값 · tf 로
-    for (const overlay of sortedOverlays('order3d')) {
-      if (overlay.key && !state.settings[overlay.key]) continue;
+  // 표시마다 모든 로봇 (그 로봇의 값 · tf 로): 지도를 모두 깐 뒤 로봇 모양을 올린다 — 로봇마다 다 그리면 뒤 로봇의 지도가 앞 로봇을 가린다
+  const drawn3d = drawnRobots();
+  for (const overlay of sortedOverlays('order3d')) {
+    for (const robot of drawn3d) withRobot(robot, () => {
+      if (overlay.key && !state.settings[overlay.key]) return;
       try { overlay.draw3d?.(context3d, info); } catch (error) { console.error('overlay3d', error); }
-    }
-  });
+    });
+  }
   if (robots.size > 1) for (const robot of drawnRobots()) withRobot(robot, () => drawRobotTag(context3d, (x, y, z) => project3d(x, y, z)));  // 이름표는 맨 위에 (뒤 로봇의 지도가 가리지 않게)
   withRobot(followedRobot(), () => drawRobotReadout(context3d));
 }
@@ -3252,12 +3250,14 @@ function render() {
   // 표시 (플러그인): order 순서로 — 지도를 먼저 깔고 costmap · 경로 · 로봇을 위에 (반대면 불투명한 지도가 가린다)
   const info = { worldToScreen, screenToWorld, scale: view.scale, view, width, height };
   placedTags = [];
-  for (const robot of drawnRobots()) withRobot(robot, () => {  // 로봇마다 그 로봇의 값 · tf 로
-    for (const overlay of sortedOverlays('order')) {
-      if (overlay.key && !state.settings[overlay.key]) continue;
+  // 표시마다 모든 로봇 (그 로봇의 값 · tf 로): 지도를 모두 깐 뒤 경로 · scan · 로봇 모양을 올린다
+  const drawn2d = drawnRobots();
+  for (const overlay of sortedOverlays('order')) {
+    for (const robot of drawn2d) withRobot(robot, () => {
+      if (overlay.key && !state.settings[overlay.key]) return;
       try { overlay.draw2d?.(context, info); } catch (error) { console.error('overlay', error); }
-    }
-  });
+    });
+  }
   if (robots.size > 1) for (const robot of drawnRobots()) withRobot(robot, () => drawRobotTag(context, (x, y) => worldToScreen(x, y)));  // 이름표는 맨 위에
   withRobot(followedRobot(), () => drawRobotReadout(context));
   } catch (error) {
