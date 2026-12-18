@@ -1003,7 +1003,7 @@ function sendText(text) {
   return false;
 }
 
-function rpc(method, params = {}, timeoutMs = 10000) {
+function rpc(method, params = {}, timeoutMs = 10000, app = undefined) {
   const id = ++rpcSequence;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -1012,7 +1012,9 @@ function rpc(method, params = {}, timeoutMs = 10000) {
     }, timeoutMs);
     rpcPending.set(id, { resolve, reject, timer });
     // app: 보는 로봇 — 게이트웨이가 처리기의 서비스 · 액션 · 발행을 그 로봇에게만 보낸다
-    if (!sendText(JSON.stringify(state.focus ? { id, method, params, app: state.focus } : { id, method, params }))) {
+    // app 을 주면 그 로봇에게 (예: 다른 로봇의 저장된 지도 읽기)
+    const target = app ?? state.focus;
+    if (!sendText(JSON.stringify(target ? { id, method, params, app: target } : { id, method, params }))) {
       clearTimeout(timer);
       rpcPending.delete(id);
       reject(new Error('websocket not connected'));
@@ -1165,51 +1167,140 @@ function drawnRobots() {
   const selection = viewSelection();
   return [...robots.values()].filter((robot) => robot.visible && (!selection || selection.has(robot.origin)));
 }
+// 지도 출처 (2D · 3D 오른쪽 아래 지도 고르기 — host.setMapSource): undefined = 로봇마다 자기 지도 (겹쳐),
+//   '로봇 꼬리표' = 그 로봇의 지도만 바닥에 (그 로봇을 체크 안 했어도), 'static' = 로봇 지도는 안 그린다 (플러그인이 받아 온 저장 지도를 once 표시로)
+let mapSource;
+// 이 표시를 그릴 로봇들: 지도 표시 (mapLayer) 는 지도 출처만, 나머지 (TF · 모델 · scan …) 는 체크한 로봇들
+function overlayRobots(overlay, drawn) {
+  if (!overlay.mapLayer || mapSource === undefined || !robots.size) return drawn;
+  return mapSource !== 'static' && robots.has(mapSource) ? [robots.get(mapSource)] : [];
+}
 // 화면 안 (2D · 3D 왼쪽 아래) 로봇 체크박스: 체크 = 이 뷰에 그린다 (여럿이면 겹쳐), 이름 누르기 = 명령 대상 (보는 로봇)
 let viewRobotsSignature = '';
+let viewRobotExtra = null;  // host.setViewRobotExtra: 로봇 줄에 덧붙일 것 (origin) → { note, tone, action: { label, title, run } }
 function renderViewRobots() {
   const box = document.getElementById('view-robots');
   if (!box) return;
   const mode = viewMode();
   const kind = viewRegistry.get(activeView)?.robots ?? (mode === 'map' || mode === '3d' ? 'scene' : 'target');
   box.hidden = robots.size < 2 || kind === 'none';
+  const mapBox = document.getElementById('view-map');
+  if (mapBox) {  // 오른쪽 아래 지도 고르기 (host.addSceneControl): 2D · 3D 에서만, 3D 는 점 크기 슬라이더 위로
+    mapBox.hidden = kind !== 'scene' || !robots.size || !mapBox.childElementCount;
+    mapBox.style.bottom = mode === '3d' ? '46px' : '';
+  }
   if (box.hidden) return;
   const scene = kind === 'scene';
   const selection = viewSelection();
   const list = [...robots.values()].sort((a, b) => a.origin.localeCompare(b.origin));
-  const signature = activeView + '#' + kind + '#' + state.focus + '#' + list.map((robot) => `${robot.origin}:${robotLabel(robot.origin)}:${!selection || selection.has(robot.origin)}:${performance.now() - robot.at < 5000}`).join('|');
+  const extras = new Map(scene && viewRobotExtra ? list.map((robot) => [robot.origin, viewRobotExtra(robot.origin) || null]) : []);
+  const signature = activeView + '#' + kind + '#' + state.focus + '#' + list.map((robot) => `${robot.origin}:${robotLabel(robot.origin)}:${!selection || selection.has(robot.origin)}:${performance.now() - robot.at < 5000}:${extras.get(robot.origin)?.note}:${extras.get(robot.origin)?.tone}:${displayList.map((item) => `${robot.settings[item.key] !== false}${baseSettings[item.key] ? 1 : 0}`).join('')}`).join('|');
   if (signature === viewRobotsSignature) return;
   viewRobotsSignature = signature;
   box.replaceChildren();
   const title = document.createElement('div');
   title.className = 'view-robots-title';
-  title.textContent = scene ? '로봇 (체크: 그리기 · 이름: 명령 대상)' : '로봇 (누르면 이 화면 · 명령 대상)';
+  title.textContent = scene ? '로봇 — 칸: 이 로봇만 켜고 끄기 · 이름: 명령 대상' : '로봇 (누르면 이 화면 · 명령 대상)';
   box.append(title);
-  for (const robot of list) {
-    const row = document.createElement('div');
-    row.className = `view-robot${robot.origin === state.focus ? ' focus' : ''}`;
-    const check = document.createElement('input');
-    check.type = 'checkbox';
-    check.checked = !selection || selection.has(robot.origin);
-    check.title = '이 뷰에 그린다';
-    check.addEventListener('change', () => {
-      const next = new Set(viewSelection() ?? robots.keys());
-      if (check.checked) next.add(robot.origin); else next.delete(robot.origin);
-      viewRobotSelection.set(activeView, next.size === robots.size ? null : next);
-      renderViewRobots();
-    });
-    const dot = document.createElement('span');
-    dot.className = `dot ${performance.now() - robot.at < 5000 ? 'on' : 'off'}`;
+  const nameButton = (robot) => {
     const name = document.createElement('button');
     name.type = 'button';
     name.className = 'view-robot-name';
     name.textContent = robotLabel(robot.origin) + (robot.origin === state.focus ? ' ◀ 대상' : '');
     name.title = `${robot.origin} — 누르면 SLAM · Navigation · 장치 패널 · Teleop 키보드의 대상이 된다`;
     name.addEventListener('click', () => setFocusRobot(robot.origin));
-    if (scene) row.append(check);
-    row.append(dot, name);
-    box.append(row);
+    return name;
+  };
+  const dotOf = (robot) => {
+    const dot = document.createElement('span');
+    dot.className = `dot ${performance.now() - robot.at < 5000 ? 'on' : 'off'}`;
+    return dot;
+  };
+  if (!scene) {
+    for (const robot of list) {
+      const row = document.createElement('div');
+      row.className = `view-robot${robot.origin === state.focus ? ' focus' : ''}`;
+      row.append(dotOf(robot), nameButton(robot));
+      box.append(row);
+    }
+    return;
   }
+  // 2D · 3D: 표 — 행 = 로봇, 열 = 그리기 · 표시 (TF · Scan · Points · 모델 · 경로). 칸은 그 로봇만 (왼쪽 Robots 의 로봇별 토글과 같은 값)
+  const columns = viewRobotColumns();
+  const table = document.createElement('table');
+  table.className = 'view-robot-table';
+  const head = table.createTHead().insertRow();
+  for (const text of ['보기', '로봇', ...columns.map((column) => column.label)]) {
+    const th = document.createElement('th');
+    th.textContent = text;
+    head.append(th);
+  }
+  const body = table.createTBody();
+  for (const robot of list) {
+    const row = body.insertRow();
+    row.className = `view-robot${robot.origin === state.focus ? ' focus' : ''}`;
+    const drawCell = row.insertCell();
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.checked = !selection || selection.has(robot.origin);
+    check.title = '이 뷰에 이 로봇을 그린다';
+    check.addEventListener('change', () => {
+      const next = new Set(viewSelection() ?? robots.keys());
+      if (check.checked) next.add(robot.origin); else next.delete(robot.origin);
+      viewRobotSelection.set(activeView, next.size === robots.size ? null : next);
+      renderViewRobots();
+    });
+    drawCell.append(check);
+    const nameCell = row.insertCell();
+    nameCell.className = 'view-robot-who';
+    nameCell.append(dotOf(robot), nameButton(robot));
+    const extra = extras.get(robot.origin);
+    if (extra?.action) {  // 예: "기준" — 이 로봇이 보는 지도를 바닥으로 (srf-map)
+      const act = document.createElement('button');
+      act.type = 'button';
+      act.className = 'view-robot-action';
+      act.textContent = extra.action.label;
+      act.title = extra.action.title || '';
+      act.addEventListener('click', () => { extra.action.run(); viewRobotsSignature = ''; renderViewRobots(); });
+      nameCell.append(act);
+    }
+    if (extra?.note) {  // 이 로봇이 지금 보는 지도 (srf-map)
+      const note = document.createElement('div');
+      note.className = `view-robot-note ${extra.tone || ''}`;
+      note.textContent = extra.note;
+      nameCell.append(note);
+    }
+    for (const column of columns) {
+      const cell = row.insertCell();
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      const globallyOff = column.keys.every((key) => !baseSettings[key]);
+      box.checked = column.keys.some((key) => robot.settings[key] !== false) && !globallyOff;
+      box.disabled = globallyOff;
+      box.title = globallyOff ? `왼쪽 Displays 에서 꺼져 있다 (${column.keys.join(', ')})` : `${robotLabel(robot.origin)} 의 ${column.label} (${column.keys.join(', ')})`;
+      box.addEventListener('change', () => {
+        for (const key of column.keys) robot.settings[key] = box.checked;
+        saveRobotDisplays(robot);
+        robotPanelsBuilt = '';  // 왼쪽 Robots 의 같은 토글도 다시
+        renderRobotPanels();
+        renderViewRobots();
+      });
+      cell.append(box);
+    }
+  }
+  box.append(table);
+}
+// 로봇 표의 열: 있는 표시만 (플러그인이 더한 것). 한 칸이 여러 표시를 같이 켜고 끈다
+function viewRobotColumns() {
+  const have = new Set(displayList.map((item) => item.key));
+  const columns = [
+    { label: 'TF', keys: ['tf', 'axes'] },
+    { label: 'Scan', keys: ['scan'] },
+    { label: 'Points', keys: [...have].filter((key) => /points/.test(key) && !key.startsWith('map')) },
+    { label: '모델', keys: ['robot', 'urdf_visual'] },
+    { label: '경로', keys: ['path', 'local_plan', 'trail'] },
+  ];
+  return columns.map((column) => ({ ...column, keys: column.keys.filter((key) => have.has(key)) })).filter((column) => column.keys.length);
 }
 setInterval(renderViewRobots, 500);
 function setFocusRobot(key = '') {
@@ -1711,6 +1802,14 @@ const host = {
   //   key·label을 주면 Displays에 켜고 끄는 칸이 생긴다 (visible: 처음 켜짐 여부, 기본 true · color: 범례 색 CSS). tool 도 주면 3D·Map 위쪽 토글 버튼도 생긴다
   //   order (2D 그리는 순서, 작을수록 먼저 · 기본 60) · order3d (3D, 기본 order) · bounds() → {minX, minY, maxX, maxY} (Fit 이 맞춘다)
   //   draw 없이 key·label·tool 만 주면 다른 표시가 읽는 켜고 끄기 칸만 생긴다 (예: URDF visual · collision)
+  // 지도 출처: undefined (로봇마다 자기 지도) · 로봇 꼬리표 (그 로봇 지도만) · 'static' (로봇 지도는 안 그린다 — once 표시가 그린다)
+  //   overlay.mapLayer: 지도 표시 (지도 출처만 그린다) · overlay.once: 로봇마다가 아니라 한 번만 그린다
+  setMapSource(source) { mapSource = source || source === 'static' ? source : undefined; },
+  mapSource() { return mapSource; },
+  // 2D · 3D 화면 오른쪽 아래에 얹는다 (지도 고르기 같은 화면 전체 설정). 로봇이 붙어 있을 때만 보인다
+  // 2D · 3D 왼쪽 아래 로봇 줄마다 덧붙인다: fn(origin) → { note, tone ('base' | 'same' | 'other'), action: { label, title, run } }
+  setViewRobotExtra(fn) { viewRobotExtra = fn; viewRobotsSignature = ''; renderViewRobots(); },
+  addSceneControl(element) { document.getElementById('view-map')?.append(element); renderViewRobots(); },
   addOverlay(overlay) {
     if (overlay.key && !(overlay.key in state.settings)) {
       state.settings[overlay.key] = requestedDisplays ? requestedDisplays.has(overlay.key) : overlay.visible !== false;
@@ -1879,7 +1978,7 @@ const host = {
     const id = `${mode}@${robot}`;
     if (viewRegistry.has(id)) return viewRegistry.get(id);
     robotViews.set(id, { robot, mode });
-    return host.addView({ id, title: title || `${robot === ALL_ROBOTS ? '모든 로봇' : robotLabel(robot)} · ${mode === '3d' ? '3D' : '2D'}` });
+    return host.addView({ id, title: title || (robot === ALL_ROBOTS ? (mode === '3d' ? '3D 맵' : '2D 맵') : `${robotLabel(robot)} · ${mode === '3d' ? '3D' : '2D'}`) });
   },
   removeView(id) {
     const view = viewRegistry.get(id);
@@ -3069,7 +3168,8 @@ function draw3dScene(width, height) {
   // 표시마다 모든 로봇 (그 로봇의 값 · tf 로): 지도를 모두 깐 뒤 로봇 모양을 올린다 — 로봇마다 다 그리면 뒤 로봇의 지도가 앞 로봇을 가린다
   const drawn3d = drawnRobots();
   for (const overlay of sortedOverlays('order3d')) {
-    for (const robot of drawn3d) withRobot(robot, () => {
+    if (overlay.once) { try { overlay.draw3d?.(context3d, info); } catch (error) { console.error('overlay3d', error); } continue; }
+    for (const robot of overlayRobots(overlay, drawn3d)) withRobot(robot, () => {
       if (overlay.key && !state.settings[overlay.key]) return;
       try { overlay.draw3d?.(context3d, info); } catch (error) { console.error('overlay3d', error); }
     });
@@ -3253,7 +3353,8 @@ function render() {
   // 표시마다 모든 로봇 (그 로봇의 값 · tf 로): 지도를 모두 깐 뒤 경로 · scan · 로봇 모양을 올린다
   const drawn2d = drawnRobots();
   for (const overlay of sortedOverlays('order')) {
-    for (const robot of drawn2d) withRobot(robot, () => {
+    if (overlay.once) { try { overlay.draw2d?.(context, info); } catch (error) { console.error('overlay', error); } continue; }
+    for (const robot of overlayRobots(overlay, drawn2d)) withRobot(robot, () => {
       if (overlay.key && !state.settings[overlay.key]) return;
       try { overlay.draw2d?.(context, info); } catch (error) { console.error('overlay', error); }
     });

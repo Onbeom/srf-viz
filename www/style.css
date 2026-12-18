@@ -634,10 +634,29 @@ body.hide-left #left, body.hide-left #left-resizer, body.hide-right #right, body
 .robot-topic span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 2D · 3D 화면 안 로봇 체크박스 (멀티 로봇): 체크 = 이 뷰에 그린다 · 이름 = 명령 대상 */
-#view-robots { position: absolute; left: 8px; bottom: 34px; z-index: 4; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px;
-  border-radius: 6px; background: rgba(8, 11, 16, 0.82); border: 1px solid var(--line); font-size: 12px; max-height: 45%; overflow: auto; }
+#view-robots { position: absolute; left: 8px; bottom: 34px; z-index: 4; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; width: max-content; max-width: calc(100% - min(280px, 36%) - 28px);  /* 오른쪽 아래 바닥 지도 상자까지 */
+  border-radius: 6px; background: rgba(8, 11, 16, 0.82); border: 1px solid var(--line); font-size: 12px; max-height: 45%; overflow-y: auto; overflow-x: hidden; }
 #view-robots[hidden] { display: none; }
+#view-map { position: absolute; right: 8px; bottom: 34px; z-index: 4; display: flex; flex-direction: column; gap: 4px; padding: 6px 8px;
+  border-radius: 6px; background: rgba(8, 11, 16, 0.82); border: 1px solid var(--line); font-size: 12px; max-width: min(280px, 36%); }
+#view-map[hidden] { display: none; }
+#view-map select { max-width: 100%; }
+.view-map-title { color: var(--muted); }
+.view-map-note { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.view-map-note.common { color: #7dffb2; }
 .view-robots-title { color: var(--muted); margin-bottom: 2px; }
-.view-robot { display: flex; align-items: center; gap: 6px; }
+.view-robot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.view-robot-table { border-collapse: collapse; }
+.view-robot-table th { color: var(--muted); font-weight: 500; font-size: 11px; padding: 0 3px 3px; text-align: center; white-space: nowrap; }
+.view-robot-table td { padding: 2px 3px; text-align: center; vertical-align: middle; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.view-robot-table tr.view-robot { display: table-row; }
+.view-robot-table td.view-robot-who { text-align: left; }
+.view-robot-table td.view-robot-who .dot { margin-right: 4px; }
 .view-robot-name { background: none; border: 0; padding: 1px 2px; color: var(--text); font: inherit; cursor: pointer; text-align: left; }
 .view-robot.focus .view-robot-name { color: #7dffb2; font-weight: 600; }
+.view-robot-note { color: var(--muted); font-size: 11px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }  /* 이름 밑: 이 로봇이 보는 지도 */
+.view-robot-note.base { color: #7dffb2; }
+.view-robot-note.same { color: #9fd8b8; }
+.view-robot-note.other { color: #f0b04a; }
+.view-robot-action { margin-left: 6px; padding: 0 6px; font-size: 11px; border-radius: 4px; white-space: nowrap; }
+.view-robot-name { white-space: nowrap; }

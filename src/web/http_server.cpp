@@ -98,7 +98,7 @@ bool keep_frame(const std::string& wire) {
 bool cacheable(const std::string& wire) {
   const std::string topic = base_topic(wire);
   return topic == "map" || topic == "global_costmap/costmap" || topic == "local_costmap/costmap" ||
-         topic == "map_list" || topic == "map_status" || topic == "map_name" ||
+         topic == "map_list" || topic == "map_status" || topic == "map_name" || topic == "map_ids" ||
          topic == "slam_status" ||
          topic == "goal_status" || topic == "collision_status" || topic == "robot_description" ||
          topic == "rl_nav_model_list" || topic == "rl_nav_status" || topic == "moveit_status" ||
