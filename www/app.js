@@ -1109,6 +1109,7 @@ const sharedLatest = state.latest;  // 로봇 구분 없이 토픽마다 마지�
 const originName = (origin) => origin.replace(/\([0-9a-f]+\)$/, '');  // "pak(00f7d6c3…)" → "pak"
 const originId = (origin) => (origin.match(/\(([0-9a-f]+)\)$/) || [])[1] || '';
 const isFocused = (origin) => !state.focus || !origin || origin === state.focus;
+let selfOrigin = '';  // 이 viz 자신의 App 꼬리표 "이름(id)" (viz/self) — viz 가 낸 것 (출처 없는 메시지) 도 이 App 의 것으로 본다
 // 로봇 (= 낸 App, 꼬리표 "이름(id)"): 이름이 같아도 id 가 다르면 다른 로봇이다. 마지막 값 · tf · 표시 켜고 끄기 · 토픽 통계를 따로 든다
 const robots = new Map();
 const ROBOT_DISPLAYS_KEY = 'srf.robotDisplays';  // 로봇 이름 → { visible, settings } (id 는 다시 켜면 바뀌므로 이름으로 기억)
@@ -1214,7 +1215,7 @@ function renderViewRobots() {
   box.replaceChildren();
   const title = document.createElement('div');
   title.className = 'view-robots-title';
-  title.textContent = scene ? '로봇 — 칸: 이 로봇만 켜고 끄기 · 이름: 명령 대상' : '로봇 (누르면 이 화면 · 명령 대상)';
+  title.textContent = scene ? 'App — 칸: 이 App 만 켜고 끄기 · 이름: 명령 대상' : 'App (누르면 이 화면 · 명령 대상)';
   box.append(title);
   const nameButton = (robot) => {
     const name = document.createElement('button');
@@ -1349,7 +1350,8 @@ function setFocusRobot(key = '') {
 }
 
 // ---- 왼쪽 Robots: 로봇마다 보이기 · 표시 켜고 끄기 · 그 로봇이 내는 토픽 (Hz) ----
-const displayList = [];  // addDisplay 가 모은다: { key, label, color }
+const displayList = [];  // addDisplay 가 모은다: { key, label, color, topics }
+const displayTopics = new Map();  // 토픽 → 그 토픽을 그리는 표시 키들 (overlay.topics) — App 아래 토픽 줄의 "표시" 토글이 켜고 끈다
 let robotPanelsBuilt = '';
 function renderRobotPanels() {
   const holder = document.getElementById('robot-panels');
@@ -1380,8 +1382,8 @@ function renderRobotPanels() {
       summary.append(visible, dot, name);
       const displaysBox = document.createElement('div');
       displaysBox.className = 'displays robot-displays';
-      for (const { key, label } of displayList) {
-        if (key === 'grid') continue;  // 격자는 로봇과 상관없이 한 번 그린다
+      for (const { key, label, topics } of displayList) {
+        if (key === 'grid' || topics?.length) continue;  // 격자는 한 번 그린다 · 토픽이 있는 표시는 아래 토픽 줄의 "표시" 토글
         const row = document.createElement('label');
         const box = document.createElement('input');
         box.type = 'checkbox';
@@ -1403,21 +1405,100 @@ function renderRobotPanels() {
     details.querySelector('.dot').className = `dot ${now - robot.at < 5000 ? 'on' : 'off'}`;
     details.querySelector('.robot-name').textContent = robotLabel(robot.origin) + (robot.origin === state.focus ? ' (보는 중)' : '');
     if (!details.open) continue;
-    const rows = [...robot.stats.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([topicName, stats]) => {
+    // 이 App 에서 받은 토픽: 구독 체크 (게이트웨이가 토픽 이름 단위로 켜고 끈다 — 모든 App 의 같은 이름이 같이) · 이 App 에서의 Hz · 종류. 누르면 자세히
+    // 이 App 이 내는 토픽 (srf/apps 의 publishes — 아직 메시지가 안 온 것도) + 실제로 받은 토픽. viz 가 받을 줄 모르는 (등록 안 된) 토픽은 흐리게 · 토글 없이
+    const names = [...new Set([...(robot.publishes || []), ...robot.stats.keys()])].sort((a, b) => a.localeCompare(b));
+    const rows = names.map((topicName) => {
+      const stats = robot.stats.get(topicName) || {};
+      const known = topicCatalog.has(topicName);
+      const info = topicCatalog.get(topicName) || { name: topicName, subscribed: false };
+      const subscribed = known && info.subscribed !== false && !(info.muted || []).includes(robot.name);  // App 단위 구독
       const row = document.createElement('div');
-      row.className = 'robot-topic';
+      row.className = `topic robot-topic${subscribed ? '' : ' off'}`;
+      if (!known) row.title = `${topicName} — viz 에 등록되지 않은 토픽 (종류를 몰라 받을 수 없다. 플러그인이 등록하면 토글이 생긴다)`;
+      const main = document.createElement('div');
+      main.className = 'topic-main';
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = subscribed;
+      checkbox.disabled = !known;
+      checkbox.title = `구독 — ${robotLabel(robot.origin)} 의 이 토픽을 받는다 (게이트웨이가 이 App 것만 넘기거나 막는다)`;
+      checkbox.addEventListener('click', (event) => event.stopPropagation());
+      checkbox.addEventListener('change', () => {
+        const on = checkbox.checked;
+        rpc(on ? 'topic/subscribe' : 'topic/unsubscribe', { name: topicName, app: robot.name }).then((reply) => {
+          if (!reply?.ok) throw new Error(reply?.error || '구독 실패');
+          refreshTopics();
+        }).catch((error) => {
+          checkbox.checked = !on;
+          toast(`topic ${topicName}: ${error.message}`);
+        });
+      });
+      // 표시 — 이 App 의 이 토픽을 2D · 3D 에 그린다 (그 토픽을 그리는 표시들 — overlay.topics). 그리는 표시가 없는 토픽은 비워 둔다
+      const keys = [...(displayTopics.get(topicName) || [])];
+      const show = document.createElement('input');
+      show.type = 'checkbox';
+      show.className = 'show';
+      if (keys.length && known) {
+        show.checked = keys.every((key) => robot.settings[key] !== false);
+        show.title = `표시 — ${robotLabel(robot.origin)} 의 이 토픽을 그린다 (${keys.map((key) => displayList.find((item) => item.key === key)?.label || key).join(', ')})`;
+        show.addEventListener('click', (event) => event.stopPropagation());
+        show.addEventListener('change', () => {
+          for (const key of keys) robot.settings[key] = show.checked;
+          saveRobotDisplays(robot);
+        });
+      } else {
+        show.style.visibility = 'hidden';  // 줄 맞춤
+      }
       const nameNode = document.createElement('span');
+      nameNode.className = 'name';
       nameNode.textContent = topicName;
       const hz = document.createElement('span');
       hz.className = 'hz';
       hz.textContent = stats.hz ? stats.hz.toFixed(1) : '-';
-      row.append(nameNode, hz);
+      const meta = document.createElement('span');
+      meta.className = 'meta';
+      meta.textContent = info.kind !== undefined ? topicMetaText(info) : '';
+      main.append(checkbox, show, nameNode, hz, meta);
+      if (known) main.addEventListener('click', () => openTopicModal(info));
+      row.append(main);
       return row;
     });
-    details.querySelector('.robot-topics').replaceChildren(...rows);
+    const legend = document.createElement('div');  // 머리줄: 토픽 줄과 같은 칸
+    legend.className = 'robot-topic-legend';
+    for (const [text, title] of [['구독', '이 App 의 이 토픽을 받는다'], ['표시', '받은 것을 2D · 3D 에 그린다'], ['토픽', '이 App 이 내는 토픽'], ['Hz', '이 App 에서 받는 빠르기']]) {
+      const cell = document.createElement('span');
+      cell.textContent = text;
+      cell.title = title;
+      legend.append(cell);
+    }
+    details.querySelector('.robot-topics').replaceChildren(legend, ...rows);
+  }
+  // 공용 Topics: App 이 붙어 있으면 어느 App 에서도 아직 받지 않은 토픽만 (App 에서 받은 것은 그 App 아래에 있다). 없으면 섹션을 숨긴다
+  const seen = new Set();
+  for (const robot of robots.values()) for (const name of robot.stats.keys()) seen.add(name);
+  let left = 0;
+  for (const row of document.querySelectorAll('#topics > .topic')) {
+    const hidden = robots.size > 0 && seen.has(row.dataset.topic);
+    row.hidden = hidden;
+    if (!hidden) left += 1;
+  }
+  const topicsSection = document.getElementById('topics-section');
+  if (topicsSection) {
+    topicsSection.hidden = robots.size > 0 && left === 0;
+    topicsSection.querySelector('h2').textContent = robots.size > 0 ? 'Topics (받은 App 없음)' : 'Topics';
   }
 }
 setInterval(renderRobotPanels, 1000);
+// App 마다 내는 토픽 (전체 소개 — app/info → 그 App 의 srf/apps/<id>): 5 초마다. App 아래 토픽 목록이 이것으로 (아직 메시지가 안 온 토픽도)
+setInterval(() => {
+  for (const robot of robots.values()) {
+    if (performance.now() - robot.at > 5000) continue;  // 끊긴 App 은 건너뛴다
+    rpc('app/info', { app: robot.origin }, 3000).then((info) => {
+      if (Array.isArray(info?.publishes)) robot.publishes = new Set(info.publishes);
+    }).catch(() => {});
+  }
+}, 5000);
 
 function toast(message) {
   const element = $('toast');
@@ -1447,6 +1528,10 @@ function activateView(id) {
   if (robotView) {  // 로봇 뷰: 그 로봇을 보고, 코어 2D/3D 화면 (canvas · 위에 얹힌 것들) 을 이 탭으로 옮긴다
     if (robotView.robot !== ALL_ROBOTS) setFocusRobot(robotView.robot);  // 모든 로봇 뷰는 보는 로봇 (보내는 대상) 을 그대로 둔다
     moveScene(robotView.mode, selected.panel);
+  } else if (selected.robots !== 'none' && !state.focus && robots.size > 1) {
+    // 로봇 한 대를 보는 화면 (Camera …): 아직 고른 로봇이 없으면 첫 로봇 (이름 차례) — 여러 로봇이 섞여 보이지 않게
+    const first = [...robots.keys()].sort()[0];
+    if (first) setFocusRobot(first);
   }
   const mode = viewMode(id);
   $('hint').textContent = mode === '3d'
@@ -1838,7 +1923,7 @@ const host = {
   addOverlay(overlay) {
     if (overlay.key && !(overlay.key in state.settings)) {
       state.settings[overlay.key] = requestedDisplays ? requestedDisplays.has(overlay.key) : overlay.visible !== false;
-      addDisplay(overlay.key, overlay.label || overlay.key, overlay.color);
+      addDisplay(overlay.key, overlay.label || overlay.key, overlay.color, overlay.topics);
     }
     if (overlay.key && overlay.tool) addViewToolButton(overlay.tool, overlay.key);  // 3D·Map 위쪽 토글 버튼
     overlays.push(overlay);
@@ -2054,7 +2139,7 @@ const host = {
     const row = document.createElement('div');
     row.className = 'field robot-select';
     const label = document.createElement('label');
-    label.textContent = '로봇';
+    label.textContent = 'App';
     const select = document.createElement('select');
     row.append(label, select);
     parent.prepend(row);
@@ -2065,7 +2150,7 @@ const host = {
       const next = list.map(robotLabel).join('|') + '#' + list.join('|') + '#' + state.focus;
       if (next === signature) return;  // 열어 둔 목록을 닫지 않게 바뀔 때만
       signature = next;
-      select.replaceChildren(new Option('로봇을 고르세요 (지금은 모두 섞여 보인다)', ''), ...list.map((origin) => new Option(robotLabel(origin), origin)));
+      select.replaceChildren(new Option('App 을 고르세요 (지금은 모두 섞여 보인다)', ''), ...list.map((origin) => new Option(robotLabel(origin), origin)));
       select.value = state.focus && list.includes(state.focus) ? state.focus : '';
     };
     select.addEventListener('change', () => setFocusRobot(select.value));
@@ -2146,8 +2231,13 @@ const displays = [
 let pointScale = 1;
 try { pointScale = Number(localStorage.getItem('srf.pointScale')) || 1; } catch { /* 저장소가 없으면 1 */ }
 
-function addDisplay(key, label, color) {
-  displayList.push({ key, label, color });
+// topics: 이 표시가 그리는 토픽들 — 있으면 왼쪽 Displays 가 아니라 App 아래 그 토픽 줄의 "표시" 토글로 켜고 끈다 (App 마다). 없으면 (Grid …) Displays 에
+function addDisplay(key, label, color, topics = []) {
+  displayList.push({ key, label, color, topics });
+  for (const topicName of topics) {
+    if (!displayTopics.has(topicName)) displayTopics.set(topicName, new Set());
+    displayTopics.get(topicName).add(key);
+  }
   renderRobotPanels();
   const wrapper = document.createElement('label');
   const checkbox = document.createElement('input');
@@ -2163,7 +2253,7 @@ function addDisplay(key, label, color) {
   swatch.style.cssText = 'display:inline-block;width:16px;height:6px;border-radius:2px;margin:0 6px 0 2px;vertical-align:middle;flex:none';
   if (color) swatch.style.background = color;
   wrapper.append(checkbox, swatch, document.createTextNode(label));
-  $('displays').append(wrapper);
+  if (!topics.length) $('displays').append(wrapper);  // 토픽이 있는 표시는 App 아래 토픽 줄에서 (전체 켜짐은 그대로 둔다)
 }
 for (const [key, label, color] of displays) addDisplay(key, label, color);
 
@@ -2199,6 +2289,7 @@ function handleFrame(buffer) {
     return;
   }
   if (frame.type !== 1) return;
+  if (!frame.origin && selfOrigin) frame.origin = selfOrigin;  // viz 자신이 낸 것: App 목록 · 대상 고르기에 viz 도 App 하나로
   const focused = isFocused(frame.origin);
   if (focused) {
     state.robotConnected = true;
@@ -2314,6 +2405,7 @@ function connect() {
       }
     }
     connectedBefore = true;
+    rpc('viz/self').then((self) => { if (self?.name && self?.id) selfOrigin = `${self.name}(${self.id})`; }).catch(() => {});
     while (sendOutbox.length > 0) {
       socket.send(sendOutbox.shift());
     }

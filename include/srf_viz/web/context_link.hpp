@@ -45,6 +45,10 @@ class ContextLink {
   // 같은 이름이 이미 구독 중이면 false. 성공하면 true.
   bool subscribe(const TopicSpec& topic);
   bool unsubscribe(const std::string& name);
+  // App 단위 구독: 그 App (이름) 이 낸 그 토픽을 브라우저로 넘기지 않는다 (muted) · 다시 넘긴다. 토픽 구독 (네트워크) 은 그대로 —
+  //   다른 App 의 같은 토픽은 계속 온다. 이름으로 기억해 로봇을 다시 켜도 (id 가 바뀌어도) 그대로다
+  void set_app_muted(const std::string& topic, const std::string& app, bool muted);
+  [[nodiscard]] std::vector<std::string> muted_apps(const std::string& topic) const;
   [[nodiscard]] bool subscribed(const std::string& name) const;
   void shutdown();
 

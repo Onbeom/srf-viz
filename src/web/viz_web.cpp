@@ -9,7 +9,9 @@
 #include <thread>
 #include <utility>
 
+#include "srf_engine/msgs.hpp"
 #include "srf_engine/net/net_protocol.hpp"
+#include "srf_engine/net/origin.hpp"
 #include "srf_engine/util/json.hpp"
 #include "srf_viz/web/http_server.hpp"
 
@@ -184,6 +186,37 @@ void VizWeb::add_www(const std::string& folder) {
 
 void VizWeb::register_topic_rpc() {
   rpc_->add("topic/list", [this](const srf_engine::Json&, const WebRpc::Notify&) { return topic_list_json(); });
+  // App 하나의 전체 소개 (내는 토픽 · 구독 · 서비스 · 직접 연결): 그 App 의 srf/apps/<id> 서비스 (srf/apps 토픽은 가볍게 목록을 뺀다).
+  //   app = 꼬리표 "이름(16 진수 id)" — App 목록에서 그 App 이 내는 토픽을 보인다
+  rpc_->add("app/info", [this](const srf_engine::Json& params, const WebRpc::Notify&) {
+    const std::string tag = params["app"].as_string();
+    const auto open = tag.rfind('('), close = tag.rfind(')');
+    srf_engine::Json out = srf_engine::Json::object();
+    if (open == std::string::npos || close == std::string::npos || close <= open + 1) {
+      out["error"] = "app 은 이름(id)";
+      return out;
+    }
+    const std::string hex = tag.substr(open + 1, close - open - 1);
+    try {
+      const auto id = static_cast<std::uint64_t>(std::stoull(hex, nullptr, 16));
+      const auto reply = context_->services().call<srf_engine::msgs::Empty, srf_engine::msgs::String>("srf/apps/" + hex, srf_engine::msgs::Empty{},
+                                                                                                      srf_engine::net::app_id(id));
+      if (const auto parsed = srf_engine::Json::parse(reply.data)) return *parsed;
+      out["error"] = "응답이 JSON 이 아니다";
+    } catch (const std::exception& error) {
+      out["error"] = error.what();
+    }
+    return out;
+  });
+  // 이 viz 자신의 App (이름 · id): 브라우저가 viz 가 낸 것 (출처 없는 메시지) 을 이 App 의 것으로 보고, App 목록 · 패널 대상에 넣는다
+  rpc_->add("viz/self", [this](const srf_engine::Json&, const WebRpc::Notify&) {
+    srf_engine::Json out = srf_engine::Json::object();
+    char id[17];
+    std::snprintf(id, sizeof(id), "%016llx", static_cast<unsigned long long>(context_->id()));
+    out["name"] = context_->name();
+    out["id"] = std::string(id);
+    return out;
+  });
 
   rpc_->add("topic/register", [this](const srf_engine::Json& params, const WebRpc::Notify&) {
     ContextLink::TopicSpec spec;
@@ -203,9 +236,12 @@ void VizWeb::register_topic_rpc() {
     return result;
   });
 
+  // app 을 주면 그 App 의 것만 (App 단위 구독 — 끈 App 의 것은 브라우저로 넘기지 않는다). 안 주면 토픽 전체 (네트워크 구독)
   rpc_->add("topic/subscribe", [this](const srf_engine::Json& params, const WebRpc::Notify&) {
     std::string error;
+    const std::string app = params["app"].as_string();
     const bool ok = set_topic_subscription(params["name"].as_string(), true, error);
+    if (ok && !app.empty()) link_->set_app_muted(params["name"].as_string(), app, false);
     srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = ok;
     if (!error.empty()) {
@@ -216,7 +252,10 @@ void VizWeb::register_topic_rpc() {
 
   rpc_->add("topic/unsubscribe", [this](const srf_engine::Json& params, const WebRpc::Notify&) {
     std::string error;
-    const bool ok = set_topic_subscription(params["name"].as_string(), false, error);
+    const std::string app = params["app"].as_string();
+    bool ok = true;
+    if (app.empty()) ok = set_topic_subscription(params["name"].as_string(), false, error);
+    else if (link_) link_->set_app_muted(params["name"].as_string(), app, true);  // 그 App 만 끈다 (다른 App 의 것은 계속)
     srf_engine::Json result = srf_engine::Json::object();
     result["ok"] = ok;
     if (!error.empty()) {
@@ -317,6 +356,9 @@ srf_engine::Json VizWeb::topic_list_json() const {
       item["source"] = entry.source;
       item["subscribed"] = entry.subscribed;
       item["qos"] = qos_name(entry.spec.qos);
+      srf_engine::Json muted = srf_engine::Json::array();  // App 단위로 끈 App 이름들
+      if (link_) for (const auto& app : link_->muted_apps(name)) muted.push(app);
+      item["muted"] = std::move(muted);
       array.push(std::move(item));
     }
   }
