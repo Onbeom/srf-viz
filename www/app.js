@@ -1440,6 +1440,13 @@ function renderRobotPanels() {
     }
   }
   const now = performance.now();
+  // 내는 App 이 없는 토픽 (viz 플러그인이 받으려고 걸어 둔 것): 주인은 그것을 구독한 viz 자신 — viz App 아래에 "받기만" 으로 둔다
+  const published = new Set();
+  for (const robot of robots.values()) {
+    for (const name of robot.stats.keys()) published.add(name);
+    for (const name of robot.publishes || []) published.add(name);
+  }
+  const waiting = [...topicCatalog.keys()].filter((name) => !published.has(name));
   for (const details of holder.children) {
     const robot = robots.get(details.dataset.robot);
     if (!robot) continue;
@@ -1448,8 +1455,10 @@ function renderRobotPanels() {
     if (!details.open) continue;
     // 이 App 에서 받은 토픽: 구독 체크 (게이트웨이가 토픽 이름 단위로 켜고 끈다 — 모든 App 의 같은 이름이 같이) · 이 App 에서의 Hz · 종류. 누르면 자세히
     // 이 App 이 내는 토픽 (srf/apps 의 publishes — 아직 메시지가 안 온 것도) + 실제로 받은 토픽. viz 가 받을 줄 모르는 (등록 안 된) 토픽은 흐리게 · 토글 없이
-    const names = [...new Set([...(robot.publishes || []), ...robot.stats.keys()])].sort((a, b) => a.localeCompare(b));
+    const mine = robot.origin === selfOrigin ? waiting : [];  // viz 자신: 구독만 하고 아무도 안 내는 토픽도 그 주인으로
+    const names = [...new Set([...(robot.publishes || []), ...robot.stats.keys(), ...mine])].sort((a, b) => a.localeCompare(b));
     const rows = names.map((topicName) => {
+      const onlySubscribed = mine.includes(topicName) && !robot.stats.has(topicName) && !(robot.publishes || new Set()).has(topicName);
       const stats = robot.stats.get(topicName) || {};
       const known = topicCatalog.has(topicName);
       const info = topicCatalog.get(topicName) || { name: topicName, subscribed: false };
@@ -1457,6 +1466,7 @@ function renderRobotPanels() {
       const row = document.createElement('div');
       row.className = `topic robot-topic${subscribed ? '' : ' off'}`;
       if (!known) row.title = `${topicName} — viz 에 등록되지 않은 토픽 (종류를 몰라 받을 수 없다. 플러그인이 등록하면 토글이 생긴다)`;
+      if (onlySubscribed) row.title = `${topicName} — ${robotLabel(robot.origin)} 가 받으려고 구독한 토픽. 붙은 App 중 내는 App 이 없다 (그 노드가 없는 로봇)`;
       const main = document.createElement('div');
       main.className = 'topic-main';
       const checkbox = document.createElement('input');
@@ -1467,7 +1477,7 @@ function renderRobotPanels() {
       checkbox.addEventListener('click', (event) => event.stopPropagation());
       checkbox.addEventListener('change', () => {
         const on = checkbox.checked;
-        rpc(on ? 'topic/subscribe' : 'topic/unsubscribe', { name: topicName, app: robot.name }).then((reply) => {
+        rpc(on ? 'topic/subscribe' : 'topic/unsubscribe', onlySubscribed ? { name: topicName } : { name: topicName, app: robot.name }).then((reply) => {
           if (!reply?.ok) throw new Error(reply?.error || '구독 실패');
           refreshTopics();
         }).catch((error) => {
@@ -1499,7 +1509,7 @@ function renderRobotPanels() {
       hz.textContent = stats.hz ? stats.hz.toFixed(1) : '-';
       const meta = document.createElement('span');
       meta.className = 'meta';
-      meta.textContent = info.kind !== undefined ? topicMetaText(info) : '';
+      meta.textContent = (info.kind !== undefined ? topicMetaText(info) : '') + (onlySubscribed ? ' · 받기만 (내는 App 없음)' : '');
       main.append(checkbox, show, nameNode, hz, meta);
       if (known) main.addEventListener('click', () => openTopicModal(info));
       row.append(main);
@@ -1522,6 +1532,7 @@ function renderRobotPanels() {
     for (const name of robot.stats.keys()) seen.add(name);
     for (const name of robot.publishes || []) seen.add(name);  // App 정보 (srf/apps/<id>) 가 알려 준 내는 토픽
   }
+  if (selfOrigin && robots.has(selfOrigin)) for (const name of waiting) seen.add(name);  // 내는 App 없는 토픽은 viz App 아래 (받기만)
   let left = 0;
   for (const row of document.querySelectorAll('#topics > .topic')) {
     const hidden = robots.size > 0 && seen.has(row.dataset.topic);
@@ -1530,7 +1541,7 @@ function renderRobotPanels() {
   }
   const topicsSection = document.getElementById('topics-section');
   if (topicsSection) {
-    topicsSection.hidden = robots.size > 0 && left === 0;
+    topicsSection.style.display = robots.size > 0 && left === 0 ? 'none' : '';  // (섹션 CSS 가 display 를 정해 hidden 속성이 안 먹는다)
     topicsSection.querySelector('h2').textContent = robots.size > 0 ? 'Topics (내는 App 없음)' : 'Topics';
     topicsSection.title = robots.size > 0 ? 'viz 플러그인이 받으려고 걸어 둔 토픽인데 붙은 App 중 어느 것도 내지 않는다 (그 노드가 없는 로봇)' : '';
   }
