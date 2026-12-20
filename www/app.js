@@ -1157,11 +1157,19 @@ function withRobot(robot, fn) {
 const viewRobotSelection = new Map();
 // 여러 로봇 뷰에서 끈 로봇 (이름) 은 새로고침 · 다시 연결 뒤에도 꺼 둔다 — 이 브라우저의 localStorage. 새로 붙은 로봇은 켜진 채
 const VIEW_ROBOTS_OFF_KEY = 'srf.viewRobotsOff';  // 뷰 id → 끈 로봇 이름들
-function viewRobotsOff(id) { try { return new Set(JSON.parse(localStorage.getItem(VIEW_ROBOTS_OFF_KEY) || '{}')[id] || []); } catch { return new Set(); } }
+// 저장한 적 없는 뷰 = 처음: 첫 App (목록 맨 위) 만 켜 둔다 — 처음부터 다 켜져 있으면 여러 App 이 겹쳐 헷갈린다
+function firstRobot() { return [...robots.values()].sort((a, b) => a.origin.localeCompare(b.origin))[0]; }
+function viewRobotsOffStored(id) { try { const v = JSON.parse(localStorage.getItem(VIEW_ROBOTS_OFF_KEY) || '{}')[id]; return v ? new Set(v) : null; } catch { return null; } }
+function viewRobotsOff(id) {
+  const stored = viewRobotsOffStored(id);
+  if (stored) return stored;
+  const first = firstRobot();
+  return new Set([...robots.values()].filter((robot) => robot !== first).map((robot) => robot.name));
+}
 function saveViewRobotsOff(id, names) {
   try {
     const all = JSON.parse(localStorage.getItem(VIEW_ROBOTS_OFF_KEY) || '{}');
-    if (names.size) all[id] = [...names]; else delete all[id];
+    all[id] = [...names];  // 빈 목록도 남긴다 (= 모두 켬 — 저장이 없으면 첫 App 만)
     localStorage.setItem(VIEW_ROBOTS_OFF_KEY, JSON.stringify(all));
   } catch { /* 이번만 */ }
 }
@@ -1170,8 +1178,9 @@ function viewSelection(id = activeView) {
     const robotView = robotViews.get(id);
     if (robotView && robotView.robot !== ALL_ROBOTS) viewRobotSelection.set(id, new Set([resolveRobot(robotView.robot)]));
     else {
-      const off = viewRobotsOff(id);
-      viewRobotSelection.set(id, off.size ? { has: (origin) => !off.has(originName(origin)) } : null);
+      const stored = viewRobotsOffStored(id);
+      if (!stored) viewRobotSelection.set(id, { has: (origin) => origin === firstRobot()?.origin });  // 처음: 첫 App 만 (App 이 늘어도 다시 정한다)
+      else viewRobotSelection.set(id, stored.size ? { has: (origin) => !stored.has(originName(origin)) } : null);
     }
   }
   return viewRobotSelection.get(id);
@@ -1249,6 +1258,38 @@ function renderViewRobots() {
     const th = document.createElement('th');
     th.textContent = text;
     head.append(th);
+  }
+  // 둘째 머리줄: 세로 전체 토글 — 그 열을 모든 App 에서 한 번에 (전체 열 = 모든 App 켜기 · 끄기)
+  const allRow = table.tHead.insertRow();
+  allRow.className = 'view-robot-all';
+  const allCheck = (checked, title, onChange, disabled = false) => {
+    const th = document.createElement('th');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = checked;
+    box.disabled = disabled;
+    box.title = title;
+    box.addEventListener('change', () => onChange(box.checked));
+    th.append(box);
+    allRow.append(th);
+  };
+  allCheck(list.every((robot) => !selection || selection.has(robot.origin)), '모든 App 켜기 · 끄기', (on) => {
+    saveViewRobotsOff(activeView, on ? new Set() : new Set(list.map((robot) => robot.name)));
+    viewRobotSelection.delete(activeView);
+    renderViewRobots();
+  });
+  { const th = document.createElement('th'); th.textContent = '모두'; th.className = 'view-robot-all-label'; allRow.append(th); }
+  for (const column of columns) {
+    const globallyOff = column.keys.every((key) => !baseSettings[key]);
+    allCheck(!globallyOff && list.every((robot) => column.keys.some((key) => robot.settings[key] !== false)), `모든 App 의 ${column.label} 켜기 · 끄기`, (on) => {
+      for (const robot of list) {
+        for (const key of column.keys) robot.settings[key] = on;
+        saveRobotDisplays(robot);
+      }
+      robotPanelsBuilt = '';
+      renderRobotPanels();
+      renderViewRobots();
+    }, globallyOff);
   }
   const body = table.createTBody();
   for (const robot of list) {

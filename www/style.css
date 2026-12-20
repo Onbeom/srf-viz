@@ -666,6 +666,8 @@ body.hide-left #left, body.hide-left #left-resizer, body.hide-right #right, body
 .view-robot-table { border-collapse: collapse; }
 .view-robot-table th { color: var(--muted); font-weight: 500; font-size: 11px; padding: 0 3px 3px; text-align: center; white-space: nowrap; }
 .view-robot-table td { padding: 2px 3px; text-align: center; vertical-align: middle; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.view-robot-table .view-robot-all th { padding-bottom: 4px; border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+.view-robot-table .view-robot-all-label { font-size: 10px; }
 .view-robot-table tr.view-robot { display: table-row; }
 .view-robot-table td.view-robot-who { text-align: left; }
 .view-robot-table td.view-robot-who .dot { margin-right: 4px; }
