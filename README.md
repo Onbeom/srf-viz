@@ -43,7 +43,7 @@ git clone https://github.com/dooboostore-robotics/srf-viz.git && cd srf-viz
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 ```
 
-srf-viz needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine): a checkout next to this repo (`../srf-engine`, or `-DSRF_ENGINE_DIR=/path`) is used, otherwise the first configure downloads it from GitHub (`-DSRF_ENGINE_GIT_TAG=main`). [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 6 for the terminal viewer is downloaded too unless it is installed, so the first configure needs network access. Without Qt it prints `srf-viz: Qt6 not found — skipping the Qt viewer` and builds the rest. For faster builds add `-G Ninja` (`brew install ninja` / `sudo apt install ninja-build`).
+srf-viz needs [srf-engine](https://github.com/dooboostore-robotics/srf-engine): a checkout next to this repo (`../srf-engine`, or `-DSRF_ENGINE_DIR=/path`) is used, otherwise the first configure downloads it from GitHub (`-DSRF_ENGINE_GIT_TAG=main`). [srf-tf](https://github.com/dooboostore-robotics/srf-tf) (TF buffer and broadcasters) is handled the same way (`../srf-tf`, `-DSRF_TF_DIR=`). [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 6 for the terminal viewer is downloaded too unless it is installed, so the first configure needs network access. Without Qt it prints `srf-viz: Qt6 not found — skipping the Qt viewer` and builds the rest. For faster builds add `-G Ninja` (`brew install ninja` / `sudo apt install ninja-build`).
 
 | Option | Default | Builds |
 |---|---|---|
@@ -124,7 +124,7 @@ target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz:
 
 ## Qt viewer
 
-Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, plugin panels (`teleop`, `diagnostics`; `resources` from [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent), `slam` and `navigation` from [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins), `manipulator` from [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin)), remote mode.
+Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, plugin panels (`teleop`, `diagnostics`, `apps` — the default list; `resources` from [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent), `slam` and `navigation` from [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins), `manipulator` from [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin)), remote mode.
 
 ```bash
 ./build/qt/srf_viz_app --server 127.0.0.1:9000     # attach to a robot; --plugins a,b,… · --tab 3d|map|moveit
@@ -134,8 +134,9 @@ Desktop viewer (Qt6 Widgets): TF, URDF meshes, map/costmap, scans, paths, logs, 
 |---|---|
 | `W/A/S/D` or arrow keys | Drive (publishes `cmd_vel`) |
 | `Q` / `Z` | Drive speed ×1.25 / ÷1.25 |
-| `F` / `L` | Follow robot / show lidar |
+| `F` | Follow robot |
 | `C` | Overview camera |
+| `Ctrl+[` / `Ctrl+]` | Collapse / expand the left / right panel |
 | Goal tool: drag · drag the marker (`Shift` / `Ctrl`) · `Enter` | Place a 3D goal at the robot's height and set its heading · move it (height / heading) · send |
 | Drag · wheel | Rotate · pan · zoom |
 
@@ -173,7 +174,7 @@ The core page draws only the grid; the map layers are display plugins of the lib
 ./build/tui/srf_viz_tui --robot 127.0.0.1:9000      # 1–9 tabs · arrows/mouse · q to quit
 ```
 
-Every tab is a plugin: `topics` (topic list → rate, size and content of the selected topic), `teleop` (drive with w/a/s/d), `log` (rosout, filter with d/i/w/e), `diagnostics` (overall state and every status; ↑↓ selects, the right side shows its values). It is drawn with [FTXUI](https://github.com/ArthurSonzogni/FTXUI); if FTXUI 6+ is not installed, it is fetched at build time. To write a plugin, see [docs/tui.md](docs/tui.md).
+Every tab is a plugin: `topics` (topic list → rate, size and content of the selected topic), `teleop` (drive with w/a/s/d or the arrows; `t` picks the robot it drives), `log` (rosout, filter with d/i/w/e), `diagnostics` (overall state and every status; ↑↓ selects, the right side shows its values), `apps` (see [Apps panel](#apps-panel-qt--terminal--web)). All of them are on by default. It is drawn with [FTXUI](https://github.com/ArthurSonzogni/FTXUI); if FTXUI 6+ is not installed, it is fetched at build time. To write a plugin, see [docs/tui.md](docs/tui.md).
 
 
 ```text
@@ -201,6 +202,10 @@ Every tab is a plugin: `topics` (topic list → rate, size and content of the se
 ![Web viewer diagnostics panel: overall state and every node](docs/images/web-diagnostics.jpg)
 
 All three viewers have a `diagnostics` panel. It shows `diagnostics_toplevel_state` (the overall level) and the statuses from `diagnostics_agg`, grouped, when a [diagnostic_aggregator](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/diagnostic_aggregator.md) runs; without one it gathers `diagnostics` itself, latest per name, and marks a status STALE after 15 s without an update. Opening an entry shows its values; for a node (`node/<name>`) that is what it publishes, subscribes, serves and calls, its actions and its parameter values. Everything for it is in [plugins/diagnostics/](plugins/diagnostics): `qt/`, `tui/`, `web/` (the C++ plugin and `www/plugins/diagnostics.js`) and the model the Qt and terminal panels share, `srf_viz::DiagnosticsView` (`diagnostics_view.hpp`, target `srf_viz::diagnostics`). Its sources go into the core plugin libraries, so `register_web_plugins` · `register_qt_plugins` · `register_tui_plugins` with `diagnostics` turns it on.
+
+### Apps panel (Qt · terminal · web)
+
+Every App that publishes `srf/apps` (each srf app introduces itself every 2 s) gets a card: name, id, port, where it connects, when it was last heard, round-trip time per connection, rate, queue, drops and a one-minute trend. An App that goes silent fades out and disappears. Select an App to see the topics it publishes and subscribes to and the services it serves; a `!` marks a topic that several Apps publish or a service with two owners (usually the same App started twice). The viz itself is listed as an App too. Everything for it is in [plugins/apps/](plugins/apps): `qt/`, `tui/`, `web/` (the C++ plugin and `www/plugins/apps.js`) and the model `srf_viz::apps` (`apps_view.hpp`, target `srf_viz::apps`). The panel is in the default plugin lists of the Qt viewer, the web viewer and the terminal viewer.
 
 ## Project plugins
 

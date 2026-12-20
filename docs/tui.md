@@ -17,8 +17,12 @@ A viewer you can use over SSH on the robot, or on a device without a desktop. It
 | id | Tab | What it does |
 |---|---|---|
 | `topics` | `토픽` (Topics) | The robot's topic list. Subscribes to **only the one** you select and shows rate, size, count and content (JSON). It never subscribes to everything, so cameras and maps don't saturate the link |
-| `teleop` | `주행` (Drive) | `w/s` speed · `a/d` turn · space to stop. Sends on `cmd_vel_teleop` (twist_mux teleop priority) every 0.1 s |
+| `teleop` | `주행` (Drive) | `w/s` speed · `a/d` turn (arrow keys work too) · space or `x` to stop · `t` cycles the robot it drives (all → robot 1 → robot 2 → … → all). Sends on `cmd_vel_teleop` (twist_mux teleop priority) every 0.1 s |
 | `log` | `로그` (Log) | Last 1000 lines of `rosout`. `d/i/w/e` for all/INFO+/WARN+/ERROR+ |
+| `diagnostics` | `진단` (Diagnostics) | Overall state and every status (`diagnostic_aggregator`, or `diagnostics` gathered per name). ↑↓ selects, the right side shows its values ([plugins/diagnostics](../plugins/diagnostics)) |
+| `apps` | `Apps` | The Apps dashboard: one card per App that publishes `srf/apps`, with its topics and services ([plugins/apps](../plugins/apps)) |
+
+With no `--plugins`, all of these tabs are shown, in this order.
 | `resources` | `자원` (Resources) | Moved to [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent)'s `viz/tui`: `srf_system_agent::viz::register_tui_plugins(registry)`, target `srf_system_agent::viz_tui` |
 
 ## Writing a plugin

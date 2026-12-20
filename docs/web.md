@@ -53,6 +53,7 @@ cmake --build build --target srf_viz_web -j 4
 | `--port PORT` | `8080` | Web server port (1–65535) |
 | `--bind ADDRESS` | `0.0.0.0` | Address to listen on. `127.0.0.1` to view from this PC only |
 | `--www DIR` | `www/` in the source tree | Static files folder (`share/srf/viz-web` when installed) |
+| `--peer-port PORT` | `0` (off) | Peer port that other srf apps (e.g. object-detector) connect to through this gateway, with the same token; they reach the robot's topics, services and actions without a second robot connection |
 | `-h`, `--help` | | Usage |
 
 Unknown arguments are an error. Unlike the `srf` command, it does not read the `SRF_ROBOT` / `SRF_TOKEN` environment variables.
@@ -62,8 +63,9 @@ Unknown arguments are an error. Unlike the `srf` command, it does not read the `
 | Area | Contents |
 |---|---|
 | Top bar | WebSocket and robot connection status, `Fit` (fit map), follow robot, cursor coordinates |
-| Left: Displays | Grid (core) + what the display plugins add: Map (srf-map), Global/Local costmap · Plan · Local plan (srf-nav), Robot model · URDF visual/collision · TF axes · Axes · Joint axes (srf-tf), Odom · Odometry filtered · Robot trail (srf-localization), Laser scan (lds03-srf), Map zones / markers (srf-map) … With no plugin only the grid is drawn |
-| Left: Topics | Topics the gateway knows, with kind, source (core / plugin name), live Hz and a subscribe toggle. Click a name for details (image below) |
+| Left: Displays | Grid (core) + what the display plugins add: Map (srf-map), Global/Local costmap · Plan · Local plan (srf-nav), Robot model · URDF visual/collision · TF axes · Axes · Joint axes (srf-tf), Odom · Odometry filtered · Robot trail (srf-localization), Laser scan (lds03-srf), Map zones / markers (srf-map) … With no plugin only the grid is drawn. A display that draws an App's topics is listed under that App in Apps instead |
+| Left: Apps | One block per App the gateway sees (the viz itself included; this replaces the old Robots panel). Under each App, the topics it publishes: a subscribe toggle (the gateway stops forwarding that App's topic) and a display toggle (draws that topic with the displays that declare it) |
+| Left: Topics | Topics no App publishes, with kind, source (core / plugin name), live Hz and a subscribe toggle. Hidden when empty. Click a name for details (image below) |
 | Center | `2D` / `3D` tabs (plugins can add tabs) |
 | Right | Plugin tabs |
 
@@ -90,14 +92,16 @@ When several robots connect to one gateway (each app is a robot, tagged `name(id
 | Bottom-left: **robot table** | |
 |---|---|
 | Row | One robot. First box "전체" turns the whole robot on / off in this view. The name is the command target (SLAM, Navigation, device panels, Teleop keys); a plugin can add a note under it and a button (`host.setViewRobotExtra`) |
-| Columns | One box per display, per robot: TF (+ Axes) · Scan · Points · Model · Plan · Local · Trail · Markers (only the displays that exist). The boxes are the same values as the per-robot toggles in the left Robots panel |
-| Persistence | Both the "전체" boxes (per view, by robot name) and the columns are kept in `localStorage`; a robot that connects later is on |
+| Columns | One box per display, per robot: TF (+ Axes) · Scan · Points · Model · Plan · Local · Trail · Markers (only the displays that exist). The boxes are the same values as the per-robot toggles in the left Apps panel. The second header row turns a whole column on or off for every robot (`모두` = every robot) |
+| Persistence | Both the "전체" boxes (per view, by robot name) and the columns are kept in `localStorage`. A view you have never changed shows only the first App (the top of the list); in a view you have changed, a robot that connects later is on |
 
 | Bottom-right: **floor map** | |
 |---|---|
 | One map | A plugin with a map (srf-map) draws one floor map for all the robots (`host.setMapSource`): `undefined` = each robot its own map, an `origin` = that robot's live map, `'static'` = a fetched map drawn once by an overlay with `once: true`. Overlays marked `mapLayer: true` follow it |
 | Common maps | Maps with the same origin · id on two or more robots are listed first as "common" |
 | Slot | `host.addSceneControl(element)` puts a plugin's box there |
+
+Views that show one robot (such as a Camera view) use the first App when none is chosen.
 
 ![3D 맵](images/multi-robot-3d.png)
 
@@ -108,13 +112,14 @@ When several robots connect to one gateway (each app is a robot, tagged `name(id
 | `teleop` | Teleop | Direction buttons and STOP, speed sliders (0.05–0.30 m/s, 0.3–1.8 rad/s). Same speed as keyboard WASD | publishes `cmd_vel_teleop` |
 | `teleop_drone` | Teleop (drone) | The `teleop` panel plus sideways (`linear.y`) and up/down (`linear.z`) buttons; keyboard adds U/O (sideways) · I/K (up/down). Pick this instead of `teleop` for flying robots | publishes `cmd_vel_teleop` |
 | `diagnostics` | Diagnostics | Overall state and the grouped statuses of `diagnostic_aggregator`, or `diagnostics` gathered per name when none runs; entries open to their values ([plugins/diagnostics](../plugins/diagnostics)) | `diagnostics`, `diagnostics_agg`, `diagnostics_toplevel_state` |
+| `apps` | Apps | Dashboard: one card per App that publishes `srf/apps` (name, id, port, round-trip time, rate, queue, drops, one-minute trend); select one for its topics, subscriptions and services ([plugins/apps](../plugins/apps)) | `srf/apps` topic, `apps/detail` RPC |
 | `resources` | Resources | Machine status and the web terminal — moved to [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent)'s `viz/web` (`srf_system_agent::viz::register_web_plugins(registry, {"resources"})`, target `srf_system_agent::viz_web`); it adds the `system/*` RPCs and the `system/terminal/out` topic | |
 | `markers` | `지도 마커 · 구역` (Map markers · zones) | Place, draw, edit and save markers and zones — moved to [srf-map](https://github.com/dooboostore-robotics/srf-map)'s `viz/web` (`srf_map::viz::register_web_plugins(registry, {"markers"})`, target `srf_map::viz_web`); it adds the `markers/upsert`·`remove`·`save` RPCs | |
 | `scheduler` | `스케줄` (Schedule) | Action goals at set times, like crontab — moved to [srf-scheduler](https://github.com/dooboostore-robotics/srf-scheduler)'s `viz/web` (`srf_scheduler::viz::register_web_plugins(registry, {"scheduler"})`, target `srf_scheduler::viz_web`); it adds the `scheduler/call` RPC and the `scheduler/status` topic | |
 
 - The navigation and map panels (`slam`, `navigation`, `mapeditor`) and their RPCs (`nav/*`, `map/*`) are web plugins of [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins): a project gateway adds them with `srf_nav::viz::register_web_plugins(registry, {"slam", "navigation"})`. `navigation` also draws the costmaps, plan, goal and waypoints and owns map clicks (goal, Initialpose Estimate, waypoints).
 - The core draws only the grid. The other map layers are display plugins of the libraries that own the data (no panel, so no tab): `map` — [srf-map](https://github.com/dooboostore-robotics/srf-map) (`srf_map::viz::register_web_plugins(registry, {"map"})`), `tf` — [srf-tf](https://github.com/dooboostore-robotics/srf-tf) (TF axes, URDF robot model), `odometry` — [srf-localization](https://github.com/dooboostore-robotics/srf-localization) (odom, filtered, trail), and the laser scan in lds03-srf's `lds03` panel.
-- `srf_viz_web` enables `teleop, diagnostics`; a project gateway adds `map` / `markers`, `tf`, `odometry`, `scheduler` … from the libraries.
+- `srf_viz_web` enables `teleop, diagnostics, apps`; a project gateway adds `map` / `markers`, `tf`, `odometry`, `scheduler` … from the libraries.
 - If a plugin creates no panels, its tab disappears.
 
 Markers and zones placed for real (a project with a map_marker node):
@@ -141,7 +146,7 @@ On startup the gateway subscribes to a default list and forwards it to browsers:
 
 `tf`, `tf_static`, `robot_description`, `joint_states` (the core TF buffer and URDF helpers, shared by panels), `diagnostics`, `rosout`
 
-- Each plugin adds the topics it reads in `configure()` with `host.add_topic` (source = plugin name): `map` and `map_markers` (srf-map), costmaps · `plan` · `local_plan` · `goal_status` · `slam_status` and the `map_*` / `collision_status` strings (srf-nav), `odom` · `odometry/filtered` (srf-localization), `scan` (lds03-srf), `imu` (opencr-srf).
+- Each plugin adds the topics it reads in `configure()` with `host.add_topic` (source = plugin name): `map` and `map_markers` (srf-map), costmaps · `plan` · `local_plan` · `goal_status` · `slam_status` and the `map_*` / `collision_status` strings (srf-nav), `odom` · `odometry/filtered` (srf-localization), `scan` (lds03-srf), `imu` (opencr-srf); `srf/apps` (apps, with the `apps/detail` RPC), `diagnostics_agg` · `diagnostics_toplevel_state` (diagnostics).
 
 - A project main adds `{name, kind, QoS}` to `VizWebOptions::forward_topics` (same name overrides; source `project`).
 - Browser plugins can also add topics at runtime via the RPC `topic/register` (source = plugin name).
@@ -246,7 +251,7 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 |---|---|
 | `addPanel(title)` → `HTMLElement` | Create a collapsible panel in this plugin's tab and return its body element |
 | `addRow(parent, label, value?)` → value element | One label-value row |
-| `addView({id, title})` → `{tab, panel, activate()}` | New view tab in the center (next to 2D / 3D) |
+| `addView({id, title, robots})` → `{tab, panel, activate()}` | New view tab in the center (next to 2D / 3D). `robots`: `'target'` (default: the robot box picks the robot this view shows and commands), `'scene'` (2D · 3D: a checkbox per robot says which ones are drawn here; the name picks the command target), `'none'` (no robot box: the view lists the robots itself, like Apps) |
 | `addOverlay({key, label, color, visible, tool, order, order3d, bounds(), draw2d(ctx, {worldToScreen, screenToWorld, scale, view, width, height}), draw3d(ctx, {project3d, camera, width, height})})` → dispose function | Draw over the 2D and 3D map. `key` adds a Displays toggle (`tool`: a button above the map too); a key with no draw is a plain toggle others read via `settings`. Smaller `order` draws first (map 10, costmaps 20, plan 30, scan 40, TF 45, odom 46, goal 50, default 60, robot 80). `bounds()` → `{minX, minY, maxX, maxY}` is what `Fit` fits |
 | `captureMapClick(cb)` | Receive left clicks on the 2D map as `cb({x, y}, event)`; `null` releases |
 | `addMapTool({active(), down(world, e), move(world, e), up(world, e), cancel()})` → dispose function | Press-drag-release on the 2D map while `active()` is true (srf-nav goal / Initialpose Estimate / waypoints) |
@@ -343,5 +348,5 @@ target_link_libraries(my_viz_web PRIVATE srf_viz::web)
 - [`src/web/main.cpp`](../src/web/main.cpp) — `srf_viz_web`
 - [`include/srf_viz/web/`](../include/srf_viz/web/) — `viz_web.hpp` (VizWeb, VizWebOptions), `viz_web_cli.hpp`, `viz_web_plugins.hpp`, `context_link.hpp`, `web_rpc.hpp`, `http_server.hpp`, `websocket.hpp`
 - [`src/web/`](../src/web/) — implementation (`viz_web.cpp` default topic list, `web_rpc.cpp` default RPCs, `http_server.cpp` caching and thinning)
-- [`www/`](../web/www/) — `index.html`, `app.js` (host API), `style.css`, `plugins/*.js`
+- [`www/`](../www/) — `index.html`, `app.js` (host API), `style.css`, `plugins/*.js`
 - [`net_protocol.hpp`](https://github.com/dooboostore-robotics/srf-engine/blob/main/include/srf_engine/net/net_protocol.hpp) (srf-engine) — frame types and kind numbers

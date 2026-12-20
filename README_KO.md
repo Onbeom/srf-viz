@@ -43,7 +43,7 @@ git clone https://github.com/dooboostore-robotics/srf-viz.git && cd srf-viz
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 ```
 
-srf-viz 는 [srf-engine](https://github.com/dooboostore-robotics/srf-engine) 이 필요하다. 이 repo 옆에 checkout 이 있으면(`../srf-engine`, 또는 `-DSRF_ENGINE_DIR=/path`) 그걸 쓰고, 없으면 첫 configure 때 GitHub 에서 받아 온다(`-DSRF_ENGINE_GIT_TAG=main`). 터미널 뷰어용 [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 6 도 설치돼 있지 않으면 내려받으므로, 첫 configure 에는 네트워크가 필요하다. Qt 가 없으면 `srf-viz: Qt6 not found — skipping the Qt viewer` 를 출력하고 나머지를 빌드한다. 빌드를 빠르게 하려면 `-G Ninja` 를 붙인다(`brew install ninja` / `sudo apt install ninja-build`).
+srf-viz 는 [srf-engine](https://github.com/dooboostore-robotics/srf-engine) 이 필요하다. 이 repo 옆에 checkout 이 있으면(`../srf-engine`, 또는 `-DSRF_ENGINE_DIR=/path`) 그걸 쓰고, 없으면 첫 configure 때 GitHub 에서 받아 온다(`-DSRF_ENGINE_GIT_TAG=main`). [srf-tf](https://github.com/dooboostore-robotics/srf-tf)(TF 버퍼와 broadcaster)도 같은 방식이다(`../srf-tf`, `-DSRF_TF_DIR=`). 터미널 뷰어용 [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 6 도 설치돼 있지 않으면 내려받으므로, 첫 configure 에는 네트워크가 필요하다. Qt 가 없으면 `srf-viz: Qt6 not found — skipping the Qt viewer` 를 출력하고 나머지를 빌드한다. 빌드를 빠르게 하려면 `-G Ninja` 를 붙인다(`brew install ninja` / `sudo apt install ninja-build`).
 
 | 옵션 | 기본값 | 빌드 대상 |
 |---|---|---|
@@ -124,7 +124,7 @@ target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz:
 
 ## Qt 뷰어
 
-데스크톱 뷰어(Qt6 Widgets): TF, URDF mesh, map/costmap, scan, 경로, 로그, plugin 패널(`teleop`, [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent) 의 `resources`, [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins) 의 `slam` 과 `navigation`, [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin) 의 `manipulator`), remote 모드.
+데스크톱 뷰어(Qt6 Widgets): TF, URDF mesh, map/costmap, scan, 경로, 로그, plugin 패널(`teleop`, `diagnostics`, `apps` — 기본 목록; [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent) 의 `resources`, [srf-nav](https://github.com/dooboostore-robotics/srf-nav#viewer-plugins) 의 `slam` 과 `navigation`, [srf-manipulation](https://github.com/dooboostore-robotics/srf-manipulation#viewer-plugin) 의 `manipulator`), remote 모드.
 
 ```bash
 ./build/qt/srf_viz_app --server 127.0.0.1:9000     # attach to a robot; --plugins a,b,… · --tab 3d|map|moveit
@@ -134,8 +134,9 @@ target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz:
 |---|---|
 | `W/A/S/D` 또는 방향키 | 주행(`cmd_vel` publish) |
 | `Q` / `Z` | 주행 속도 ×1.25 / ÷1.25 |
-| `F` / `L` | 로봇 따라가기 / lidar 표시 |
+| `F` | 로봇 따라가기 |
 | `C` | 전체 보기 카메라 |
+| `Ctrl+[` / `Ctrl+]` | 왼쪽 / 오른쪽 패널 접기 · 펼치기 |
 | 목표 도구: 끌기 · 표식 끌기(`Shift` / `Ctrl`) · `Enter` | 로봇의 지금 높이에 3D 목표를 놓고 방향 지정 · 옮기기(높이 / 방향) · 보내기 |
 | 드래그 · 휠 | 회전 · 이동 · 확대/축소 |
 
@@ -173,7 +174,7 @@ costmap 표시를 켜면 `<global|local>_costmap/costmap_voxels`(`PointCloud2`)�
 ./build/tui/srf_viz_tui --robot 127.0.0.1:9000      # 1–9 tabs · arrows/mouse · q to quit
 ```
 
-모든 탭은 plugin 이다: `topics`(topic 목록 → 선택한 topic 의 rate, 크기, 내용), `teleop`(w/a/s/d 로 주행), `log`(rosout, d/i/w/e 로 필터), `diagnostics`(전체 상태와 모든 status; ↑↓ 로 고르면 오른쪽에 값). [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 로 그린다. FTXUI 6 이상이 설치돼 있지 않으면 빌드할 때 받아 온다. plugin 을 만들려면 [docs/tui.md](docs/tui.md) 를 본다.
+모든 탭은 plugin 이다: `topics`(topic 목록 → 선택한 topic 의 rate, 크기, 내용), `teleop`(w/a/s/d 또는 방향키로 주행; `t` 로 몰 로봇을 고른다), `log`(rosout, d/i/w/e 로 필터), `diagnostics`(전체 상태와 모든 status; ↑↓ 로 고르면 오른쪽에 값), `apps`([Apps 패널](#apps-패널-qt--터미널--웹) 참고). 기본으로 모두 켜진다. [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 로 그린다. FTXUI 6 이상이 설치돼 있지 않으면 빌드할 때 받아 온다. plugin 을 만들려면 [docs/tui.md](docs/tui.md) 를 본다.
 
 ```text
  srf  ● 연결됨 127.0.0.1:9000                                                                   1-9 탭 · q 종료
@@ -200,6 +201,10 @@ costmap 표시를 켜면 `<global|local>_costmap/costmap_voxels`(`PointCloud2`)�
 ![웹 뷰어 진단 패널: 전체 상태와 모든 node](docs/images/web-diagnostics.jpg)
 
 세 뷰어 모두 `diagnostics` 패널이 있다. `diagnostics_toplevel_state`(전체 수준)와 `diagnostics_agg` 의 status 를 묶어서 보여 준다 — [diagnostic_aggregator](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/diagnostic_aggregator.md) 가 돌 때. 없으면 `diagnostics` 를 직접 모아 이름별 최신 값을 쓰고, 15 초 동안 갱신이 없으면 STALE 로 표시한다. 항목을 열면 값이 나온다. node(`node/<name>`)면 무엇을 publish·subscribe·제공·호출하는지, action, parameter 값이다. 관련 코드는 모두 [plugins/diagnostics/](plugins/diagnostics) 에 있다: `qt/`, `tui/`, `web/`(C++ plugin 과 `www/plugins/diagnostics.js`), 그리고 Qt·터미널 패널이 함께 쓰는 모델 `srf_viz::DiagnosticsView`(`diagnostics_view.hpp`, target `srf_viz::diagnostics`). 소스가 코어 plugin 라이브러리에 들어가므로 `register_web_plugins` · `register_qt_plugins` · `register_tui_plugins` 에 `diagnostics` 를 넘기면 켜진다.
+
+### Apps 패널 (Qt · 터미널 · 웹)
+
+`srf/apps` 를 내는 App 마다(srf app 은 2 초마다 자기 소개를 한다) 카드 하나가 생긴다: 이름, id, 포트, 붙는 곳, 마지막 수신, 연결마다 왕복 지연, rate, 큐, 버림, 1 분 추이. 안 들리는 App 은 흐려지다 사라진다. App 을 고르면 그 App 이 내는 topic · 구독 · 제공하는 service 가 보인다. 여러 App 이 같이 내는 topic 이나 주인이 둘인 service 에는 `!` 가 붙는다(같은 App 을 두 번 띄운 실수). viz 자신도 App 으로 나온다. 관련 코드는 모두 [plugins/apps/](plugins/apps) 에 있다: `qt/`, `tui/`, `web/`(C++ plugin 과 `www/plugins/apps.js`), 그리고 모델 `srf_viz::apps`(`apps_view.hpp`, target `srf_viz::apps`). 패널은 Qt 뷰어, 웹 뷰어, 터미널 뷰어의 기본 plugin 목록에 들어 있다.
 
 ## 프로젝트 플러그인
 
