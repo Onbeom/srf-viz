@@ -1515,9 +1515,13 @@ function renderRobotPanels() {
     }
     details.querySelector('.robot-topics').replaceChildren(legend, ...rows);
   }
-  // 공용 Topics: App 이 붙어 있으면 어느 App 에서도 아직 받지 않은 토픽만 (App 에서 받은 것은 그 App 아래에 있다). 없으면 섹션을 숨긴다
+  // 공용 Topics: viz 플러그인이 받으려고 걸어 둔 토픽 중 어느 App 도 내지 않는 것만 (내는 App 이 있으면 — 아직 한 번도 안 왔어도 — 그 App 아래에 있다).
+  //   예: DepthProcessorNode 가 없는 로봇의 camera/depth/image_rect_raw/process, 2D 라이다 로봇의 costmap_voxels. 없으면 섹션을 숨긴다
   const seen = new Set();
-  for (const robot of robots.values()) for (const name of robot.stats.keys()) seen.add(name);
+  for (const robot of robots.values()) {
+    for (const name of robot.stats.keys()) seen.add(name);
+    for (const name of robot.publishes || []) seen.add(name);  // App 정보 (srf/apps/<id>) 가 알려 준 내는 토픽
+  }
   let left = 0;
   for (const row of document.querySelectorAll('#topics > .topic')) {
     const hidden = robots.size > 0 && seen.has(row.dataset.topic);
@@ -1527,7 +1531,8 @@ function renderRobotPanels() {
   const topicsSection = document.getElementById('topics-section');
   if (topicsSection) {
     topicsSection.hidden = robots.size > 0 && left === 0;
-    topicsSection.querySelector('h2').textContent = robots.size > 0 ? 'Topics (받은 App 없음)' : 'Topics';
+    topicsSection.querySelector('h2').textContent = robots.size > 0 ? 'Topics (내는 App 없음)' : 'Topics';
+    topicsSection.title = robots.size > 0 ? 'viz 플러그인이 받으려고 걸어 둔 토픽인데 붙은 App 중 어느 것도 내지 않는다 (그 노드가 없는 로봇)' : '';
   }
 }
 setInterval(renderRobotPanels, 1000);
