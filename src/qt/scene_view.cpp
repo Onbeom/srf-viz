@@ -126,11 +126,7 @@ SceneView::SceneView(VizModel& model, QWidget* parent) : QWidget(parent), model_
   view_tools_->setObjectName("view-tools");
   view_tools_->setMovable(false);
   view_tools_->setFloatable(false);
-  view_tools_->setToolButtonStyle(Qt::ToolButtonTextOnly);
-  view_tools_->setStyleSheet(
-      "QToolBar{background:rgba(8,11,16,0.86);border:1px solid #2a3242;border-radius:6px;padding:2px;}"
-      "QToolButton{color:#d7dde8;padding:3px 8px;border:1px solid transparent;border-radius:4px;}"
-      "QToolButton:checked{background:#173d2a;border-color:#2f8a59;color:#eafff3;}");
+  view_tools_->setToolButtonStyle(Qt::ToolButtonTextOnly);  // 모양은 창 스타일 (QToolBar#view-tools)
   const auto add_tool = [this](const char* text, const char* key, bool checked) {
     QAction* action = view_tools_->addAction(QString::fromUtf8(text));
     action->setCheckable(true);
@@ -143,9 +139,6 @@ SceneView::SceneView(VizModel& model, QWidget* parent) : QWidget(parent), model_
   add_tool("Joint Axes", "joint_axes", false);
   add_tool("Grid", "grid", true);
   add_tool("Scan", "scan", true);
-  view_tools_->adjustSize();
-  view_tools_->move(std::max(8, width() - view_tools_->width() - 8), 8);
-  view_tools_->raise();
   fps_clock_.start();
   reset_camera();
   teleop_timer_ = new QTimer(this);
@@ -233,7 +226,7 @@ void SceneView::fixed_frame_changed() {
 
 QString SceneView::help_text() const {
   return QStringLiteral(
-      "W/A/S/D: teleop   Q/Z: speed   F: follow   C: overview   Backspace: 마지막 waypoint   "
+      "W/A/S/D: teleop   U/O · I/K: 옆 · 위아래 (드론)   Q/Z: speed   F: follow   C: overview   Backspace: 마지막 waypoint   "
       "drag: orbit   right drag: pan   wheel: zoom");
 }
 
@@ -1063,6 +1056,10 @@ void SceneView::draw_path(QPainter& painter, const std::shared_ptr<const srf_eng
 }
 
 void SceneView::draw_trail(QPainter& painter) {
+  if (const auto focus = model_.focus_robot(); focus != trail_robot_) {
+    trail_robot_ = focus;
+    trail_.clear();
+  }
   if (!enabled("trail")) {
     return;
   }
@@ -1250,6 +1247,18 @@ void SceneView::paintEvent(QPaintEvent* event) {
   draw_odometry_arrows(painter);
   draw_waypoints(painter);
   draw_goal(painter);
+  if (const auto map = map_in_fixed(); map && !overlays_.empty()) {
+    const auto at = [this, &map](double x, double y, double z) -> std::optional<QPointF> {
+      const srf_engine::msgs::Vector3 p = srf_engine::math::apply(*map, srf_engine::msgs::Vector3{x, y, z});
+      const Projected projected = project(QVector3D(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z)));
+      return projected.visible ? std::optional<QPointF>(projected.point) : std::nullopt;
+    };
+    for (const auto& overlay : overlays_) {
+      painter.save();
+      overlay(painter, at);
+      painter.restore();
+    }
+  }
   draw_tool_preview(painter);
   draw_logs(painter);
 
@@ -1261,6 +1270,16 @@ void SceneView::paintEvent(QPaintEvent* event) {
     fps_clock_.restart();
   }
   draw_hud(painter);
+}
+
+void SceneView::add_overlay(Overlay overlay) {
+  if (overlay) overlays_.push_back(std::move(overlay));
+}
+
+void SceneView::pick_point(Pick pick) {
+  if (pick_) std::exchange(pick_, nullptr)(std::nullopt);
+  pick_ = std::move(pick);
+  setCursor(pick_ ? Qt::CrossCursor : Qt::ArrowCursor);
 }
 
 void SceneView::set_goal(std::optional<GoalMarker> goal) {
@@ -1327,7 +1346,9 @@ void SceneView::draw_voxels(QPainter& painter, const std::shared_ptr<const srf_e
   // 웹 (navigation.js drawVoxels3d) 과 같은 모양: 장애물 (점의 16 번째 바이트 ≥ 254) 은 불투명한 자홍 껍질 — 지붕 (255) 은 밝게, 팽창은 그 둘레의 옅은 안개 (비용이 낮을수록 옅다).
   // 안개를 먼저 그려 껍질이 위에 온다. shortcut: 깊이 정렬이 없어 뒤쪽 껍질이 앞 것 위에 그려질 수 있다, OpenGL 로 옮길 때 고친다
   const std::size_t step = cloud->point_step;
-  const bool kinds = step >= 16 && cloud->data.size() >= cache.points.size() * step;
+  if (step < 16 || cloud->data.size() < cache.points.size() * step) {
+    return;
+  }
   std::map<QRgb, QList<QPointF>> haze, shell;  // 같은 색끼리 한 번에
   for (std::size_t index = 0; index < cache.points.size(); ++index) {
     const auto& point = cache.points[index];
@@ -1336,11 +1357,7 @@ void SceneView::draw_voxels(QPainter& painter, const std::shared_ptr<const srf_e
     if (!projected.visible) {
       continue;
     }
-    const auto& color = cache.colors[index];
-    int kind = kinds ? cloud->data[index * step + 15] : 0;
-    if (kind == 0) {  // 옛 로봇: 색으로 가른다 (자홍 = 장애물)
-      kind = color[0] == 255 && color[2] == 255 ? 254 : std::max<int>(1, color[0]);
-    }
+    const int kind = std::max<int>(1, cloud->data[index * step + 15]);
     if (kind >= 254) {
       shell[kind == 255 ? qRgb(255, 70, 225) : qRgb(165, 45, 145)] << projected.point;
     } else if (kind == 253) {
@@ -1536,6 +1553,16 @@ void SceneView::draw_tool_preview(QPainter& painter) const {
 void SceneView::mousePressEvent(QMouseEvent* event) {
   setFocus(Qt::MouseFocusReason);
   last_mouse_ = event->position().toPoint();
+  if (event->button() == Qt::LeftButton && pick_) {
+    const auto map = map_in_fixed();
+    const auto ground = screen_to_ground(event->position().toPoint());
+    if (map && ground) {
+      const srf_engine::msgs::Vector3 p = srf_engine::math::apply(srf_engine::math::inverse(*map), srf_engine::msgs::Vector3{ground->x(), ground->y(), 0.0});
+      unsetCursor();
+      std::exchange(pick_, nullptr)(QPointF(p.x, p.y));
+      return;
+    }
+  }
   if (event->button() == Qt::LeftButton && moveit_interactive_ && arm_preview_.target) {
     const auto base = model_.transform_in_fixed("base_link");
     if (base) {
@@ -1750,6 +1777,10 @@ void SceneView::keyPressEvent(QKeyEvent* event) {
       reset_camera();
       return;
     case Qt::Key_Escape:
+      if (pick_) {
+        pick_point(nullptr);
+        return;
+      }
       window()->close();
       return;
     case Qt::Key_Delete:
@@ -1793,14 +1824,6 @@ void SceneView::leaveEvent(QEvent* event) {
   (void)event;
 }
 
-void SceneView::resizeEvent(QResizeEvent* event) {
-  QWidget::resizeEvent(event);
-  if (view_tools_ != nullptr) {
-    view_tools_->adjustSize();
-    view_tools_->move(std::max(8, width() - view_tools_->width() - 8), 8);
-    view_tools_->raise();
-  }
-}
 
 void SceneView::set_teleop_key(int key, bool pressed) {
   if (pressed) {
@@ -1823,11 +1846,14 @@ void SceneView::publish_teleop() {
   const double left = (held({Qt::Key_A, Qt::Key_Left}) ? 1.0 : 0.0) - (held({Qt::Key_D, Qt::Key_Right}) ? 1.0 : 0.0);
   const double linear = 0.26 * teleop_scale_ * forward;
   const double angular = 1.5 * teleop_scale_ * left;
+  // 드론: U/O 옆 (linear.y) · I/K 위아래 (linear.z). 바퀴 로봇은 무시한다
+  const double lateral = 0.26 * teleop_scale_ * ((held({Qt::Key_U}) ? 1.0 : 0.0) - (held({Qt::Key_O}) ? 1.0 : 0.0));
+  const double vertical = 0.26 * teleop_scale_ * ((held({Qt::Key_I}) ? 1.0 : 0.0) - (held({Qt::Key_K}) ? 1.0 : 0.0));
   // 키를 누르고 있는 동안에는 계속 보낸다. 한 번만 보내면 twist_mux/OpenCR의
   // 0.5초 명령 타임아웃에 걸려 로봇이 가다가 멈춘다.
-  if (linear != 0.0 || angular != 0.0) {
-    model_.publish_cmd_vel(linear, angular);
-    last_linear_ = linear;
+  if (linear != 0.0 || angular != 0.0 || lateral != 0.0 || vertical != 0.0) {
+    model_.publish_cmd_vel(linear, angular, lateral, vertical);
+    last_linear_ = linear + std::abs(lateral) + std::abs(vertical);  // 놓을 때 0 을 한 번 보내게 0 이 아닌 값으로 남긴다
     last_angular_ = angular;
     return;
   }

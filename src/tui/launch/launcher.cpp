@@ -1,0 +1,52 @@
+#include "srf_viz/tui/launch/launcher.hpp"
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+
+#include "srf_engine/app.hpp"
+#include "srf_viz/tui/app.hpp"
+#include "srf_viz/tui/launch/stderr_redirect.hpp"
+#include "srf_viz/tui/terminal.hpp"
+
+namespace srf_viz::tui {
+
+int Launcher::run() {
+  // 고른 플러그인이 다 있는지 먼저 (화면을 띄운 뒤에 실패하지 않게)
+  const auto ids = options_.plugins.empty() ? registry_.default_ids() : options_.plugins;
+  for (const auto& id : ids) {
+    if (!registry_.has(id)) {
+      std::fprintf(stderr, "[viz-tui] 없는 플러그인: %s\n", id.c_str());
+      return 1;
+    }
+  }
+
+  srf_engine::net::PeerNetworkOptions network;
+  network.name = "srf_viz_tui";
+  network.servers = options_.robots.empty() ? std::vector<std::string>{"127.0.0.1:9000"} : options_.robots;
+  network.token = options_.token;
+  // 뷰어는 끝점: 로봇 여러 대에 붙어도 로봇끼리 토픽을 넘겨 주는 허브가 되지 않게 (12 MB/s 를 넘겨 조종 명령이 밀렸다).
+  //   --peer-port 로 다른 앱이 이 뷰어를 거쳐 로봇에 붙을 때만 중계한다
+  network.relay = options_.peer_port != 0;
+  if (options_.peer_port != 0) {  // 다른 srf 앱이 이 viz 를 거쳐 로봇에 붙는다 (같은 토큰)
+    network.host = "0.0.0.0";
+    network.port = options_.peer_port;
+    network.announce = false;
+  }
+
+  const std::string log_path = (std::filesystem::temp_directory_path() / "srf_viz_tui.log").string();
+  int code = 0;
+  {
+    StderrRedirect redirect(log_path);
+    srf_engine::App engine(nullptr, network);
+    App app(engine.context(), {.title = options_.title, .fixed_frame = options_.fixed_frame});
+    for (const auto& id : ids) app.install(registry_.create(id));
+    code = InteractiveTerminal().run(app);
+  }
+  if (code != 0) std::cerr << std::ifstream(log_path).rdbuf();
+  std::fprintf(stderr, "[viz-tui] 엔진 로그: %s\n", log_path.c_str());
+  return code;
+}
+
+}  // namespace srf_viz::tui

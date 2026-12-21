@@ -12,11 +12,11 @@
     <button id="toggle-left" class="pane-toggle" type="button" title="왼쪽 메뉴 접기 · 펼치기" aria-label="왼쪽 메뉴 접기 · 펼치기" aria-pressed="true">◧</button>
     <div class="brand">srf <span>web</span></div>
     <div class="status"><span id="ws-dot" class="dot"></span><span id="ws-text">websocket</span></div>
-    <div class="status"><span id="robot-dot" class="dot"></span><span id="robot-text">robot</span></div>
+    <div id="robot-status" class="status"><span id="robot-dot" class="dot"></span><span id="robot-text">robot</span></div>
     <div class="spacer"></div>
-    <button id="fit" title="화면 맞춤">Fit</button>
-    <label class="check" title="F 키로 켜기 · 끄기 (Q/Z: 주행 속도)"><input id="follow" type="checkbox" checked> follow robot (F)</label>
-    <span id="cursor" class="muted">0.00, 0.00</span>
+    <div id="target-picker" class="target-picker" hidden>
+      <button id="target-button" type="button" aria-haspopup="listbox" aria-expanded="false" title="대상 (명령을 같이 받는 로봇) · 기준 ★ (화면 · 목표 · initialpose)">대상 <span id="target-text" class="target-text"></span> ▾</button>
+    </div>
     <button id="toggle-right" class="pane-toggle" type="button" title="오른쪽 메뉴 접기 · 펼치기" aria-label="오른쪽 메뉴 접기 · 펼치기" aria-pressed="true">◨</button>
   </header>
   <main>
@@ -28,7 +28,7 @@
         <div id="displays" class="displays"></div>
       </section>
       <section class="panel" hidden>
-        <h2>Apps</h2>
+        <h2>App Topics</h2>
         <div id="robot-panels"></div>
       </section>
       <section id="topics-section" class="panel grow">
@@ -38,11 +38,13 @@
     </aside>
     <section id="stage">
       <div id="view-panel">
-        <div id="view-tabs"></div>
-        <div id="view-tools"></div>
-        <div id="view-robots" hidden></div>
-        <div id="view-map" hidden></div>
-        <div id="view-panels"></div>
+        <div id="view-tabs"><div id="view-tab-list"></div><button id="view-add" class="view-add" type="button" title="뷰 열기 (닫은 뷰 · 로봇별 뷰)" aria-haspopup="menu">+ ▾</button></div>
+        <div id="view-tools"><div class="view-tool-group" data-group="scene" hidden><button id="fit" class="view-tool" type="button" title="화면 맞춤">Fit</button><label class="view-tool view-follow" title="기준 ★ 로봇 따라가기 — F 키 (Q/Z: 주행 속도)"><input id="follow" type="checkbox" checked> follow (F)</label></div></div>
+        <div id="view-body">
+          <div id="view-robots" hidden></div>
+          <div id="view-map" hidden></div>
+          <div id="view-panels"></div>
+        </div>
       </div>
       <div id="offline-overlay" class="offline-overlay" hidden>
         <div class="offline-card">

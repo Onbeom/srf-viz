@@ -69,6 +69,16 @@ void TeleopPlugin::initialize(VizHost& host) {
   pad->addWidget(stop, 1, 1);
   pad->addWidget(right, 1, 2);
   pad->addWidget(backward, 2, 1);
+  // 드론: 옆 (linear.y) · 위아래 (linear.z). 바퀴 로봇은 무시하니 늘 둔다 — 키보드 U/O · I/K 와 같은 글자
+  const auto add_extra = [&](const char* text, int bit, int row, int column) {
+    auto* button = new QPushButton(QString::fromUtf8(text), panel);
+    bind(button, bit);
+    pad->addWidget(button, row, column);
+  };
+  add_extra("⇠ 옆 (U)", 16, 3, 0);
+  add_extra("⇡ 위 (I)", 64, 3, 1);
+  add_extra("옆 ⇢ (O)", 32, 3, 2);
+  add_extra("⇣ 아래 (K)", 128, 4, 1);
   layout->addLayout(pad);
   connect(stop, &QPushButton::clicked, this, [this] {
     direction_ = 0;
@@ -100,17 +110,23 @@ void TeleopPlugin::initialize(VizHost& host) {
     }
   });
 
-  // 로봇 여럿: 체크한 로봇만 움직인다 (여러 대 = 동시에). 아무것도 안 고르면 보는 로봇 (없으면 모두) — 웹 Teleop 탭과 같은 뜻
-  robots_box_ = new QWidget(panel);
-  auto* robots_layout = new QVBoxLayout(robots_box_);
-  robots_layout->setContentsMargins(0, 4, 0, 0);
-  robots_layout->addWidget(new QLabel("로봇 (고른 것만 움직인다 · 안 고르면 보는 로봇)", robots_box_));
-  layout->addWidget(robots_box_);
-  layout->addStretch(1);  // 패드 · 속도 · 로봇 목록을 위로 붙인다
-  robots_box_->hide();
+  // 명령은 헤더에서 고른 대상 모두에게 (VizModel::publish_cmd_vel) — 이 패널이 따로 고르지 않는다.
+  // 전체 정지: 대상과 상관없이 붙은 모든 로봇을 세운다 (로봇 여럿일 때만 보인다)
+  stop_all_ = new QPushButton("전체 정지 (붙은 모든 로봇)", panel);
+  stop_all_->setFocusPolicy(Qt::NoFocus);
+  stop_all_->setStyleSheet("QPushButton { background: #4a1d22; border-color: #8a3a42; }");
+  layout->addWidget(stop_all_);
+  connect(stop_all_, &QPushButton::clicked, this, [this] {
+    for (const auto& row : host_->model().robot_rows()) {
+      host_->model().node().publish("cmd_vel_teleop", srf_engine::msgs::Twist{}, srf_engine::QOS_COMMAND, srf_engine::net::app_named(row.name));
+    }
+  });
+  layout->addStretch(1);  // 패드 · 속도를 위로 붙인다
+  stop_all_->hide();
   robots_timer_ = new QTimer(this);
-  connect(robots_timer_, &QTimer::timeout, this, &TeleopPlugin::refresh_robots);
+  connect(robots_timer_, &QTimer::timeout, this, [this] { stop_all_->setVisible(host_->model().robot_rows().size() >= 2); });
   robots_timer_->start(1000);
+  dock_->setProperty("srfRoute", "targets");  // 패널 머리 줄 "→ ★ … +1"
 
   dock_->setAttribute(Qt::WA_InputMethodEnabled, false);
   panel->setAttribute(Qt::WA_InputMethodEnabled, false);
@@ -177,43 +193,23 @@ void TeleopPlugin::shutdown() {
   }
 }
 
-void TeleopPlugin::refresh_robots() {
-  if (host_ == nullptr || robots_box_ == nullptr) {
-    return;
-  }
-  for (const auto& name : host_->model().robots()) {
-    const auto text = QString::fromStdString(name);
-    if (robots_box_->findChild<QCheckBox*>(text) != nullptr) continue;
-    auto* box = new QCheckBox(text, robots_box_);
-    box->setObjectName(text);
-    box->setFocusPolicy(Qt::NoFocus);  // 키보드 주행 키를 가로채지 않게
-    robots_box_->layout()->addWidget(box);
-    connect(box, &QCheckBox::toggled, this, [this] {
-      std::vector<std::string> targets;
-      for (auto* each : robots_box_->findChildren<QCheckBox*>()) {
-        if (each->isChecked()) targets.push_back(each->objectName().toStdString());
-      }
-      host_->model().publish_cmd_vel(0.0, 0.0);  // 빠지는 로봇은 멈추고 바꾼다
-      host_->model().set_teleop_targets(std::move(targets));
-    });
-  }
-  robots_box_->setVisible(!robots_box_->findChildren<QCheckBox*>().isEmpty());
-}
-
 void TeleopPlugin::publish_pad() {
   if (host_ == nullptr) {
     return;
   }
   const double scale = host_->scene().teleop_scale();
+  // 뒤로는 0.65 배 (웹 Teleop 패널과 같다)
   const double linear = 0.26 * scale * (((direction_ & 1) != 0 ? 1.0 : 0.0) -
-                                        ((direction_ & 2) != 0 ? 1.0 : 0.0));
+                                        ((direction_ & 2) != 0 ? 0.65 : 0.0));
   const double angular = 1.5 * scale * (((direction_ & 4) != 0 ? 1.0 : 0.0) -
                                         ((direction_ & 8) != 0 ? 1.0 : 0.0));
+  const double lateral = 0.26 * scale * (((direction_ & 16) != 0 ? 1.0 : 0.0) - ((direction_ & 32) != 0 ? 1.0 : 0.0));
+  const double vertical = 0.26 * scale * (((direction_ & 64) != 0 ? 1.0 : 0.0) - ((direction_ & 128) != 0 ? 1.0 : 0.0));
   // 버튼을 누르고 있는 동안에는 매 tick 다시 보낸다. 한 번만 보내면
   // twist_mux/OpenCR의 0.5초 명령 타임아웃에 걸려 곧 멈춘다.
-  if (linear != 0.0 || angular != 0.0) {
-    host_->model().publish_cmd_vel(linear, angular);
-    last_linear_ = linear;
+  if (linear != 0.0 || angular != 0.0 || lateral != 0.0 || vertical != 0.0) {
+    host_->model().publish_cmd_vel(linear, angular, lateral, vertical);
+    last_linear_ = linear + std::abs(lateral) + std::abs(vertical);  // 놓을 때 0 을 한 번 보내게 0 이 아닌 값으로 남긴다
     last_angular_ = angular;
     return;
   }

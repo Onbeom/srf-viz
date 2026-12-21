@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "srf_engine/msgs.hpp"
+#include "srf_engine/net/net_peer.hpp"
 #include "srf_engine/node.hpp"
 
 namespace srf_viz {
@@ -50,10 +51,12 @@ class AppsView {
 
   explicit AppsView(srf_engine::Node& node);
 
-  // 이름순. kForgetSec 넘게 안 들린 App 은 여기서 잊는다
-  [[nodiscard]] std::vector<AppCard> snapshot();
+  // 이름순. kForgetSec 넘게 안 들린 App · 다시 켠 App 의 옛 id (같은 이름이 새 id 로 들린다) 는 여기서 잊는다
+  [[nodiscard]] std::vector<AppCard> snapshot(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now());
   // 보이는 App 모두의 srf/apps/<id> 를 부른다 (막는다 — 화면 스레드 밖에서). 겹침 (!) 을 가리려고 모두 받는다
   [[nodiscard]] AppDetail detail(const std::string& id);
+  // 로봇 찾기: 같은 네트워크의 비콘 (1.5 초 막는다 — 화면 스레드 밖에서) 중 지금 안 들리는 App (self = 이 viz 이름은 뺀다)
+  [[nodiscard]] std::vector<srf_engine::net::DiscoveredPeer> discover_missing(const std::string& self);
 
  private:
   using Clock = std::chrono::steady_clock;
@@ -79,7 +82,7 @@ class AppsView {
 [[nodiscard]] std::string rtt_text(double rtt_ms);
 // 값들의 작은 막대 그래프 "▁▂▅▇" (음수는 건너뛴다)
 [[nodiscard]] std::string spark(const std::vector<double>& values);
-// "앱#id 앞 6 자리"
+// "앱(id 앞 6 자리)" — 모든 목록 · 이름표의 꼴 (core::app_label 과 같다)
 [[nodiscard]] std::string app_label(const std::string& app, const std::string& id);
 
 }  // namespace srf_viz

@@ -38,12 +38,79 @@ if(NOT TARGET srf_tf::srf_tf)
   endif()
 endif()
 
+option(SRF_BUILD_TESTS "Build srf-viz tests" ${PROJECT_IS_TOP_LEVEL})
+
 option(SRF_BUILD_VIZ "Build the Qt viewer (needs Qt6)" ON)
 option(SRF_BUILD_VIZ_WEB "Build the web viewer gateway" ON)
 option(SRF_BUILD_VIZ_TUI "Build the terminal viewer (FTXUI)" ON)
-option(SRF_BUILD_TESTS "Build srf-viz tests" ${PROJECT_IS_TOP_LEVEL})
 
 set(SRF_VIZ_INCLUDE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include> $<INSTALL_INTERFACE:include>)
+
+# ---------------------------------------------------------------------------
+# 기본 기능 (features/<기능>/feature.cmake): 기능마다 core 모델 · 화면 소스 · 시험을 아래 목록에 더한다.
+# 기능을 더할 때 이 파일을 고치지 않고 목록에 이름만 넣는다.
+set(SRF_VIZ_FEATURES teleop map topics log diagnostics apps)
+set(SRF_VIZ_CORE_FEATURE_SOURCES)
+set(SRF_VIZ_CORE_FEATURE_TESTS)
+set(SRF_VIZ_TUI_FEATURE_SOURCES)
+set(SRF_VIZ_TUI_FEATURE_TESTS)
+foreach(feature IN LISTS SRF_VIZ_FEATURES)
+  include(${CMAKE_CURRENT_SOURCE_DIR}/features/${feature}/feature.cmake OPTIONAL)
+endforeach()
+
+# core (srf_viz::core): 프레임워크를 모르는 공용층 — Store · Bus · Robots · Frames · Task · 지도 계산 (docs/architecture.md)
+add_library(srf_viz_core STATIC
+  src/core/worker.cpp
+  src/core/robots.cpp
+  src/core/store.cpp
+  src/core/bus.cpp
+  src/core/frames.cpp
+  src/core/static_transforms.cpp
+  src/core/map/grid_frame.cpp
+  src/core/map/map_grid.cpp
+  src/core/map/cost_grid.cpp
+  src/core/map/center_snap.cpp
+  src/core/map/layers/grid_layer.cpp
+  src/core/map/layers/costmap_layer.cpp
+  src/core/map/layers/path_layer.cpp
+  src/core/map/layers/scan_layer.cpp
+  src/core/map/layers/frame_layer.cpp
+  src/core/map/layers/pose_list_layer.cpp
+  src/core/map/layers/polygon_layer.cpp
+  src/core/map/tools/tool_support.cpp
+  src/core/map/tools/pose_tool.cpp
+  src/core/map/tools/waypoint_tool.cpp
+  src/core/map/tools/point_tool.cpp
+  src/core/map/tools/polygon_tool.cpp
+  src/core/map/tools/brush_tool.cpp
+  src/core/map/map_scene.cpp
+  src/core/presentation/dialogs/line_editing.cpp
+  src/core/presentation/dialogs/confirm_dialog_model.cpp
+  src/core/presentation/dialogs/input_dialog_model.cpp
+  src/core/presentation/dialogs/select_dialog_model.cpp
+  src/core/presentation/dialogs/multi_select_dialog_model.cpp
+  src/core/presentation/dialogs/pager_dialog_model.cpp
+  src/core/presentation/dialogs/busy_dialog_model.cpp
+  src/core/presentation/dialogs/form_dialog_model.cpp
+  src/core/presentation/menus/menu_cursor.cpp
+  src/core/presentation/pages/main_menu_model.cpp
+  src/core/presentation/window/key_help.cpp
+  src/core/presentation/window/pane_layout.cpp
+  src/core/presentation/menus/section_cursor.cpp
+  ${SRF_VIZ_CORE_FEATURE_SOURCES})
+add_library(srf_viz::core ALIAS srf_viz_core)
+target_include_directories(srf_viz_core PUBLIC ${SRF_VIZ_INCLUDE})
+find_package(Threads REQUIRED)
+target_link_libraries(srf_viz_core PUBLIC srf_engine::srf_engine srf_tf::srf_tf Threads::Threads)
+target_compile_options(srf_viz_core PRIVATE -Wall -Wextra -Wpedantic)
+install(TARGETS srf_viz_core ARCHIVE DESTINATION lib)
+if(SRF_BUILD_TESTS)
+  add_executable(srf_viz_core_tests tests/core/test_core.cpp tests/core/test_map.cpp tests/core/test_presentation.cpp ${SRF_VIZ_CORE_FEATURE_TESTS} tests/core/main.cpp)
+  target_include_directories(srf_viz_core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+  target_link_libraries(srf_viz_core_tests PRIVATE srf_viz::core)
+  add_test(NAME srf_viz_core_tests COMMAND srf_viz_core_tests)
+endif()
+
 
 # ---------------------------------------------------------------------------
 # Qt viewer (srf_viz::qt + built-in panels srf_viz::qt_plugins + srf_viz_app)
@@ -71,6 +138,12 @@ if(SRF_BUILD_VIZ)
       src/qt/key_bindings.cpp
       src/qt/costmap_color.cpp
       src/qt/viz_plugin.cpp
+      src/qt/topic_echo.cpp
+      src/qt/robot_overlays.cpp
+      src/qt/topic_dialog.cpp
+      include/srf_viz/qt/topic_echo.hpp
+      include/srf_viz/qt/robot_overlays.hpp
+      include/srf_viz/qt/topic_dialog.hpp
       include/srf_viz/qt/viz_model.hpp
       include/srf_viz/qt/viz_window.hpp
       include/srf_viz/qt/viz.hpp
@@ -86,6 +159,7 @@ if(SRF_BUILD_VIZ)
     target_link_libraries(srf_viz_qt PUBLIC srf_engine::srf_engine srf_tf::srf_tf Qt6::Core Qt6::Gui Qt6::Widgets)
     target_compile_options(srf_viz_qt PRIVATE -Wall -Wextra -Wpedantic)
 
+
     # Built-in panels, split out of VizWindow as plugins.
     add_library(srf_viz_qt_plugins STATIC
       src/qt/plugins/registry.cpp
@@ -97,6 +171,14 @@ if(SRF_BUILD_VIZ)
     target_compile_options(srf_viz_qt_plugins PRIVATE -Wall -Wextra -Wpedantic)
 
     # Stand-alone viewer: an empty grid with the built-in panels, to try the viewer itself.
+    if(SRF_BUILD_TESTS)
+      add_executable(srf_viz_qt_tests tests/qt/test_qt.cpp tests/qt/main.cpp)
+      target_include_directories(srf_viz_qt_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+      target_link_libraries(srf_viz_qt_tests PRIVATE srf_viz::qt srf_viz::apps)
+      target_compile_options(srf_viz_qt_tests PRIVATE -Wall -Wextra -Wpedantic)
+      add_test(NAME srf_viz_qt_tests COMMAND srf_viz_qt_tests)
+    endif()
+
     add_executable(srf_viz_app src/qt/main.cpp)
     set_target_properties(srf_viz_app PROPERTIES AUTOMOC ON RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/qt")
     target_link_libraries(srf_viz_app PRIVATE srf_viz::qt srf_viz::qt_plugins)
@@ -166,41 +248,77 @@ if(SRF_BUILD_VIZ_TUI)
     message(STATUS "srf-viz: FTXUI v6.1.9 (fetched)")
   endif()
 
-  add_library(srf_viz_tui_core STATIC src/tui/viz_tui.cpp src/tui/tui_plugin.cpp)
-  add_library(srf_viz::tui ALIAS srf_viz_tui_core)
-  target_include_directories(srf_viz_tui_core PUBLIC ${SRF_VIZ_INCLUDE})
-  target_link_libraries(srf_viz_tui_core PUBLIC srf_engine::srf_engine ftxui::component ftxui::dom ftxui::screen)
-  target_compile_options(srf_viz_tui_core PRIVATE -Wall -Wextra -Wpedantic)
-
-  # Built-in tabs (topics, teleop, log)
-  add_library(srf_viz_tui_plugins STATIC
-    src/tui/plugins/topics_plugin.cpp
-    src/tui/plugins/log_plugin.cpp
-    src/tui/plugins/registry.cpp)
-  add_library(srf_viz::tui_plugins ALIAS srf_viz_tui_plugins)
-  target_link_libraries(srf_viz_tui_plugins PUBLIC srf_viz::tui)
-  target_compile_options(srf_viz_tui_plugins PRIVATE -Wall -Wextra -Wpedantic)
-
-  add_executable(srf_viz_tui src/tui/main.cpp)
-  set_target_properties(srf_viz_tui PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tui")
-  target_link_libraries(srf_viz_tui PRIVATE srf_viz::tui_plugins)
-
+  # TUI 프레임워크 (srf_viz::tui, docs/architecture.md) — App · Window · Component · Bar · State · Dialog · Page · View
+  add_library(srf_viz_tui STATIC
+    src/tui/style.cpp
+    src/tui/bars/state/state.cpp
+    src/tui/bars/state/connection_state.cpp
+    src/tui/bars/state/robot_state.cpp
+    src/tui/bars/state/topic_rate_state.cpp
+    src/tui/bars/state/state_bar.cpp
+    src/tui/bars/state/top_state_bar.cpp
+    src/tui/bars/menu/menu_bar.cpp
+    src/tui/bars/hint_bar.cpp
+    src/tui/menus/menu_item.cpp
+    src/tui/menus/action_item.cpp
+    src/tui/menus/go_menu.cpp
+    src/tui/menus/toggle_item.cpp
+    src/tui/menus/menu.cpp
+    src/tui/pages/page.cpp
+    src/tui/pages/main_menu.cpp
+    src/tui/panels/side_panel.cpp
+    src/tui/views/text_view.cpp
+    src/tui/views/tail_view.cpp
+    src/tui/views/map_view.cpp
+    src/tui/painter/tui_map_painter.cpp
+    src/tui/dialog/dialog.cpp
+    src/tui/dialog/confirm_dialog.cpp
+    src/tui/dialog/input_dialog.cpp
+    src/tui/dialog/select_dialog.cpp
+    src/tui/dialog/multi_select_dialog.cpp
+    src/tui/dialog/pager_dialog.cpp
+    src/tui/dialog/busy_dialog.cpp
+    src/tui/dialog/form_dialog.cpp
+    src/tui/window.cpp
+    src/tui/ui.cpp
+    src/tui/app.cpp
+    src/tui/terminal.cpp
+    src/tui/testing/tui_driver.cpp
+    src/tui/launch/command_line.cpp
+    src/tui/launch/stderr_redirect.cpp
+    src/tui/launch/launcher.cpp)
+  add_library(srf_viz::tui ALIAS srf_viz_tui)
+  target_include_directories(srf_viz_tui PUBLIC ${SRF_VIZ_INCLUDE})
+  target_link_libraries(srf_viz_tui PUBLIC srf_viz::core ftxui::component ftxui::dom ftxui::screen)
+  target_compile_options(srf_viz_tui PRIVATE -Wall -Wextra -Wpedantic)
+  # srf-viz 기본 기능 (features/<기능>/tui) — 기능마다 core 모델 + TUI 화면
+  add_library(srf_viz_features_tui STATIC features/default_tui_plugins.cpp ${SRF_VIZ_TUI_FEATURE_SOURCES})
+  add_library(srf_viz::features_tui ALIAS srf_viz_features_tui)
+  target_include_directories(srf_viz_features_tui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(srf_viz_features_tui PUBLIC srf_viz::tui)
+  target_compile_options(srf_viz_features_tui PRIVATE -Wall -Wextra -Wpedantic)
   if(SRF_BUILD_TESTS)
-    add_executable(srf_viz_tui_tests tests/test_tui.cpp)
-    target_link_libraries(srf_viz_tui_tests PRIVATE srf_viz::tui_plugins)
+    add_executable(srf_viz_tui_tests tests/tui/test_framework.cpp tests/tui/test_launch.cpp ${SRF_VIZ_TUI_FEATURE_TESTS} tests/core/main.cpp)
+    target_include_directories(srf_viz_tui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
+    target_link_libraries(srf_viz_tui_tests PRIVATE srf_viz::tui srf_viz::features_tui)
     add_test(NAME srf_viz_tui_tests COMMAND srf_viz_tui_tests)
   endif()
+  # 터미널 뷰어 (srf-viz 기본 기능만): 프로젝트 viz 는 자기 main 에서 registry 에 플러그인을 더한다
+  add_executable(srf_viz_tui_app src/tui/launch/main.cpp)
+  set_target_properties(srf_viz_tui_app PROPERTIES OUTPUT_NAME srf_viz_tui RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tui")
+  target_link_libraries(srf_viz_tui_app PRIVATE srf_viz::features_tui)
+  install(TARGETS srf_viz_tui_app RUNTIME DESTINATION bin)
 
   # Project terminal viewer tabs / app (e.g. default-ws/viz/tui): the project brings its own main.
   set(SRF_VIZ_TUI_PROJECT_DIR "" CACHE PATH "Optional project-specific terminal viewer plugin/app directory")
   if(SRF_VIZ_TUI_PROJECT_DIR)
     add_subdirectory(${SRF_VIZ_TUI_PROJECT_DIR} ${CMAKE_CURRENT_BINARY_DIR}/tui/project)
   endif()
-  install(TARGETS srf_viz_tui_core srf_viz_tui_plugins ARCHIVE DESTINATION lib)
+  install(TARGETS srf_viz_tui srf_viz_features_tui ARCHIVE DESTINATION lib)
 endif()
 
 # ---------------------------------------------------------------------------
-# Plugins with a panel in every viewer: plugins/<name>/{qt,tui,web}, added to the core plugin libraries above.
+# Plugins with a panel in every viewer: plugins/<name>/{qt,web}, added to the core plugin libraries above.
 add_subdirectory(plugins/teleop)
 add_subdirectory(plugins/teleop_drone)
 add_subdirectory(plugins/diagnostics)

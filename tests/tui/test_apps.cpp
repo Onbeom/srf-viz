@@ -1,0 +1,109 @@
+// Apps 시나리오 (TUI): 진짜 srf/apps 토픽 → App 목록 · 카드 → Enter → 상세 (작업 스레드 서비스 · 겹침 !)
+#include <chrono>
+#include <string>
+#include <thread>
+
+#include "features/apps/tui/apps_plugin.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_engine/msgs.hpp"
+#include "srf_engine/node.hpp"
+#include "srf_viz/tui/app.hpp"
+#include "srf_viz/tui/testing/tui_driver.hpp"
+#include "support/check.hpp"
+
+using namespace srf_viz;
+using namespace std::chrono_literals;
+namespace msgs = srf_engine::msgs;
+
+namespace {
+
+constexpr const char* kPak = "aaaaaaaaaaaaaaaa";
+constexpr const char* kPa23 = "bbbbbbbbbbbbbbbb";
+
+std::string report(const std::string& app, const std::string& id, const std::string& peer_app, const std::string& peer_id,
+                   const std::string& dir, double rtt) {
+  return "{\"app\":\"" + app + "\",\"id\":\"" + id + "\",\"protocol\":3,\"listen\":7400,\"token\":false,\"servers\":[]," +
+         "\"links\":[{\"app\":\"" + peer_app + "\",\"id\":\"" + peer_id + "\",\"endpoint\":\"e\",\"dir\":\"" + dir +
+         "\",\"rtt_ms\":" + std::to_string(rtt) + ",\"tx_rate\":2048,\"rx_rate\":1024,\"queued\":0,\"queued_bytes\":0,\"dropped\":0}]}";
+}
+
+bool wait_shows(tui::TuiDriver& drive, const std::string& text) {
+  for (int i = 0; i < 300; ++i) {
+    if (drive.shows(text)) return true;
+    std::this_thread::sleep_for(10ms);
+  }
+  return false;
+}
+
+}  // namespace
+
+TEST(tui_apps_lists_apps_cards_and_detail_with_overlap) {
+  srf_engine::Context context;
+  tui::App app(context, {.title = "t"});
+  app.install(std::make_unique<features::AppsTuiPlugin>());
+  tui::TuiDriver drive(app, 130, 34);
+  CHECK(drive.shows(" a Apps"));
+  drive.press("a");  // 탭 글자 = 바로 그 탭
+  CHECK(drive.shows("메인 › Apps"));
+  CHECK(drive.shows("srf/apps 를 아직 못 들었다"));
+
+  srf_engine::Node robot(context, "robot", {{"node_diagnostics_period", 0.0}});
+  auto s1 = robot.create_service<msgs::Empty, msgs::String>(std::string("srf/apps/") + kPak, [](const msgs::Empty&) {
+    return msgs::String{R"({"app":"pak","publishes":["cmd_vel","odom"],"subscribes":["scan"],"services":["map_save"]})"};
+  });
+  auto s2 = robot.create_service<msgs::Empty, msgs::String>(std::string("srf/apps/") + kPa23, [](const msgs::Empty&) {
+    return msgs::String{R"({"app":"pa23","publishes":["cmd_vel"],"subscribes":[],"services":[]})"};
+  });
+  robot.publish("srf/apps", msgs::String{report("pak", kPak, "pa23", kPa23, "out", 12.0)});
+  robot.publish("srf/apps", msgs::String{report("pa23", kPa23, "pak", kPak, "in", 150.0)});
+  CHECK(wait_shows(drive, "App 2개 · 대상 ★ "));  // srf/apps 로 알린 App 도 대상이 된다 (구분 없음 — 첫 App 이 ★)
+  CHECK(drive.shows("1) ● pa23(bbbbbb) · 방금"));
+  CHECK(drive.shows("● pak(aaaaaa) · 방금"));  // 왼쪽 칸 Apps 묶음
+  CHECK(drive.shows("▾ Apps"));
+  CHECK(drive.shows("2) ● pak(aaaaaa) · 방금"));
+  CHECK(drive.shows("← pak(aaaaaa)  150ms"));  // 고른 카드 (pa23) 의 연결
+  CHECK(drive.shows("받음 :7400 · 토큰 없음 · v3"));
+  drive.press("2");
+  CHECK(drive.shows("→ pa23(bbbbbb)  12ms"));
+  CHECK(drive.shows("↑2.0K/s ↓1.0K/s"));
+
+  app.robots().set_focus("pak");  // ★ 기준 (대상에도)
+  CHECK(wait_shows(drive, "pak(aaaaaa) · 방금 ◀ 대상"));
+  CHECK(drive.shows("pak(aaaaaa)  ◀ 대상"));
+  CHECK(drive.shows("대상 ★ pak(aaaaaa)"));
+
+  drive.press("enter");  // 모든 App: 고르기 창 (★ 기준 · 지도 · 상세)
+  CHECK(drive.shows("★ 기준으로 (대상에도 넣는다)"));
+  drive.press("down").press("down").press("enter");  // 상세 — 화면 스레드를 막지 않고 불러온다
+  CHECK(drive.shows("메인 › Apps › App · pak(aaaaaa)"));
+  CHECK(wait_shows(drive, "! cmd_vel — pa23(bbbbbb) 도"));
+  CHECK(drive.shows("다른 App 과 겹침 1"));
+  CHECK(drive.shows("  odom"));
+  CHECK(drive.shows("구독 (1)"));
+  CHECK(drive.shows("  map_save"));
+  drive.press("esc");
+  CHECK(drive.shows("메인 › Apps"));
+  CHECK(!drive.shows("App · pak(aaaaaa)"));
+}
+
+TEST(tui_apps_robot_target_from_select) {
+  srf_engine::Context context;
+  tui::App app(context, {.title = "t"});
+  app.install(std::make_unique<features::AppsTuiPlugin>());
+  tui::TuiDriver drive(app, 130, 34);
+  srf_engine::Node robot(context, "robot", {{"node_diagnostics_period", 0.0}});
+  app.robots().seen("pak");
+  app.robots().seen("pa23");
+  robot.publish("srf/apps", msgs::String{report("pak", kPak, "pa23", kPa23, "out", 12.0)});
+  robot.publish("srf/apps", msgs::String{report("pa23", kPa23, "pak", kPak, "in", 15.0)});
+  CHECK(wait_shows(drive, "대상 ★ pak(aaaaaa)"));  // 머리 줄: 처음 들은 App = 대상 + ★
+  drive.press("a");  // a = Apps 탭
+  CHECK(drive.shows("메인 › Apps"));
+  CHECK(wait_shows(drive, "1) ● pa23(bbbbbb) · 방금"));
+  drive.press("1").press("enter");
+  CHECK(drive.shows("★ 기준으로 (대상에도 넣는다)"));
+  drive.press("enter");  // ★ 기준으로
+  CHECK(app.robots().focus() == "pa23");
+  CHECK(wait_shows(drive, "대상 ★ pa23(bbbbbb) +1"));
+  CHECK(drive.shows("pa23(bbbbbb) · 방금 ◀ 대상"));
+}

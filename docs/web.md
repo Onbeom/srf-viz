@@ -62,7 +62,7 @@ Unknown arguments are an error. Unlike the `srf` command, it does not read the `
 
 | Area | Contents |
 |---|---|
-| Top bar | WebSocket and robot connection status, `Fit` (fit map), follow robot, cursor coordinates |
+| Top bar | WebSocket status (robot connection status when no robot App is connected) and, at the right end next to ◨, the **target picker** "대상 [★ robot1(9b9993) +1 ▾]" (see *Targets* below). `Fit` and **follow (F)** sit in the 2D · 3D tools strip; the cursor coordinates are on the map info line next to "★ robot x y z yaw" |
 | Left: Displays | Grid (core) + what the display plugins add: Map (srf-map), Global/Local costmap · Plan · Local plan (srf-nav), Robot model · URDF visual/collision · TF axes · Axes · Joint axes (srf-tf), Odom · Odometry filtered · Robot trail (srf-localization), Laser scan (lds03-srf), Map zones / markers (srf-map) … With no plugin only the grid is drawn. A display that draws an App's topics is listed under that App in Apps instead |
 | Left: Apps | One block per App the gateway sees (the viz itself included; this replaces the old Robots panel). Under each App, the topics it publishes: a subscribe toggle (the gateway stops forwarding that App's topic) and a display toggle (draws that topic with the displays that declare it) |
 | Left: Topics | Topics no App publishes, with kind, source (core / plugin name), live Hz and a subscribe toggle. Hidden when empty. Click a name for details (image below) |
@@ -85,15 +85,17 @@ The current tab, Displays and follow state are kept in the URL (`?view=map&tab=n
 
 ### Multiple robots (2D 맵 / 3D 맵)
 
-When several robots connect to one gateway (each app is a robot, tagged `name(id)`), the page keeps a registry per robot: last values, TF, display switches. A project adds view tabs that draw them together (`host.addRobotView({robot: '*', mode: 'map' | '3d'})`; multi-control-ws calls them **2D 맵** / **3D 맵**).
+When several robots connect to one gateway (each app is a robot, tagged `name(id)`), the page keeps a registry per robot: last values, TF, display switches. Every App is shown as `name(id6)` (`host.robotLabel`; the name is the App's network name and is never renamed). The built-in **Apps** tab lists every App; every App (no robot / tool distinction — the viz server, probe and tui are Apps too) gets a **대상으로** checkbox and **★ 기준** button (the same state as the header picker), **2D** / **3D** (make it ★ and open the map tab) and a draw toggle. A restarted App's old id is merged into the new one. **로봇 찾기** lists beacons that are not connected (rpc `apps/discover`, which also reports the peer port for the hint). When the ws has no built-in 2D/3D views (`builtin_views` empty, e.g. multi-control-ws) the Apps plugin registers one **2D 맵** and one **3D 맵** (`host.addSceneView({mode})`) — there are no per-robot views: the maps draw the robots picked as targets in the header.
+
+**Targets (대상) and reference (기준 ★).** The header picker (a custom popup layer, not a native select) lists every connected App by name (no robot distinction): ☑ target · ★ reference · ● live / ○ gone · `name(id)` · rtt · last seen, with 모두 선택 / 모두 해제; ↑↓ · Space (check) · `*` / Enter (★) · Esc. While Apps are connected there is at least one target and exactly one reference, which is always a target (clicking ★ on an unchecked row checks it). The choice is kept by App **name** in `localStorage` (`srf.targets`). Commands to **all targets**: teleop (WASD, buttons — `host.sendTwist`), stop, navigation cancel, SLAM start/stop, map load/unload, collision toggle (`host.rpcTargets`). Commands to the **reference only**: initial pose, goal, waypoints, path preview, map save/delete/copy, device panels (`host.rpc` / `host.sendBinary` default) — with a toast "→ robot1(…) 에게만" when several robots are targets (`host.noteReferenceOnly`). Each right panel starts with one line "→ ★ robot1(…) +1" instead of a per-panel App selector. The map follows the reference; its label gets ★, other targets a bold outline.
 
 ![2D 맵: robot table, floor map and markers](images/multi-robot-2d.png)
 
 | Bottom-left: **robot table** | |
 |---|---|
-| Row | One robot. First box "전체" turns the whole robot on / off in this view. The name is the command target (SLAM, Navigation, device panels, Teleop keys); a plugin can add a note under it and a button (`host.setViewRobotExtra`) |
+| Row | One **target** robot (robots not picked in the header are not in the table and not drawn). First box "전체" turns the whole robot on / off in this view. ★ marks the reference; a plugin can add a note under the name (`host.setViewRobotExtra` → `{note, tone}`) |
 | Columns | One box per display, per robot: TF (+ Axes) · Scan · Points · Model · Plan · Local · Trail · Markers (only the displays that exist). The boxes are the same values as the per-robot toggles in the left Apps panel. The second header row turns a whole column on or off for every robot (`모두` = every robot) |
-| Persistence | Both the "전체" boxes (per view, by robot name) and the columns are kept in `localStorage`. A view you have never changed shows only the first App (the top of the list); in a view you have changed, a robot that connects later is on |
+| Persistence | Both the "전체" boxes (per view, by robot name) and the columns are kept in `localStorage`. By default every target is drawn |
 
 | Bottom-right: **floor map** | |
 |---|---|
@@ -110,7 +112,7 @@ Views that show one robot (such as a Camera view) use the first App when none is
 | id | Tab | What it does | Topics / RPC used |
 |---|---|---|---|
 | `teleop` | Teleop | Direction buttons and STOP, speed sliders (0.05–0.30 m/s, 0.3–1.8 rad/s). Same speed as keyboard WASD | publishes `cmd_vel_teleop` |
-| `teleop_drone` | Teleop (drone) | The `teleop` panel plus sideways (`linear.y`) and up/down (`linear.z`) buttons; keyboard adds U/O (sideways) · I/K (up/down). Pick this instead of `teleop` for flying robots | publishes `cmd_vel_teleop` |
+| `teleop_drone` | Teleop (drone) | The `teleop` panel with the speed limit raised to 1.0 m/s (sideways U/O · up/down I/K are in `teleop` itself now) | publishes `cmd_vel_teleop` |
 | `diagnostics` | Diagnostics | Overall state and the grouped statuses of `diagnostic_aggregator`, or `diagnostics` gathered per name when none runs; entries open to their values ([plugins/diagnostics](../plugins/diagnostics)) | `diagnostics`, `diagnostics_agg`, `diagnostics_toplevel_state` |
 | `apps` | Apps | Dashboard: one card per App that publishes `srf/apps` (name, id, port, round-trip time, rate, queue, drops, one-minute trend); select one for its topics, subscriptions and services ([plugins/apps](../plugins/apps)) | `srf/apps` topic, `apps/detail` RPC |
 | `resources` | Resources | Machine status and the web terminal — moved to [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent)'s `viz/web` (`srf_system_agent::viz::register_web_plugins(registry, {"resources"})`, target `srf_system_agent::viz_web`); it adds the `system/*` RPCs and the `system/terminal/out` topic | |
@@ -249,9 +251,9 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 
 | Function | What it does |
 |---|---|
-| `addPanel(title)` → `HTMLElement` | Create a collapsible panel in this plugin's tab and return its body element |
+| `addPanel(title, options)` → `HTMLElement` | Create a collapsible panel in this plugin's tab and return its body element (options: see `addPanel` under targets) |
 | `addRow(parent, label, value?)` → value element | One label-value row |
-| `addView({id, title, robots})` → `{tab, panel, activate()}` | New view tab in the center (next to 2D / 3D). `robots`: `'target'` (default: the robot box picks the robot this view shows and commands), `'scene'` (2D · 3D: a checkbox per robot says which ones are drawn here; the name picks the command target), `'none'` (no robot box: the view lists the robots itself, like Apps) |
+| `addView({id, title, robots, closable = true, open, tools, key})` → `{tab, panel, activate(), open(), close(), setTitle()}` | New view tab in the tab strip at the top of the center column. Every view is closable by default (×; closing hides the tab, the panel stays; the **+ ▾** menu at the right end of the strip reopens it) — pass `closable: false` only to pin one. The last open view cannot be closed. Open/closed is remembered in localStorage under `key` (default `id`). `open: false`: starts closed (only in **+ ▾**). `tools`: `true` = the 2D · 3D toggle strip (Fit · follow · Grid + `addOverlay` tools) under the tab strip while this view is active, `[{label, key}]` = this view's own setting toggles, none = no tools strip. `robots`: `'scene'` (2D · 3D: the robot table bottom-left) or `'none'` |
 | `addOverlay({key, label, color, visible, tool, order, order3d, bounds(), draw2d(ctx, {worldToScreen, screenToWorld, scale, view, width, height}), draw3d(ctx, {project3d, camera, width, height})})` → dispose function | Draw over the 2D and 3D map. `key` adds a Displays toggle (`tool`: a button above the map too); a key with no draw is a plain toggle others read via `settings`. Smaller `order` draws first (map 10, costmaps 20, plan 30, scan 40, TF 45, odom 46, goal 50, default 60, robot 80). `bounds()` → `{minX, minY, maxX, maxY}` is what `Fit` fits |
 | `captureMapClick(cb)` | Receive left clicks on the 2D map as `cb({x, y}, event)`; `null` releases |
 | `addMapTool({active(), down(world, e), move(world, e), up(world, e), cancel()})` → dispose function | Press-drag-release on the 2D map while `active()` is true (srf-nav goal / Initialpose Estimate / waypoints) |
@@ -260,13 +262,17 @@ A plugin that only needs its JS (no topics, RPCs or folder of its own) is regist
 | `latest(name)` | Last value of a topic |
 | `registerTopic({name, kind, qos, source, subscribe})`, `subscribeTopic(name)`, `unsubscribeTopic(name)`, `refreshTopics()` | Manage gateway topics |
 | `rpc(method, params, timeoutMs=10000, app?)` → `Promise` | JSON RPC (rejects on failure). `app` = a robot tag `name(id)` to call that robot instead of the focused one |
-| `robots()` · `robotLabel(origin)` · `focusRobot()` · `setFocusRobot(origin)` · `drawingRobot()` | Connected robots `{origin, name, id, visible, label}`, their display name, the command target, and the robot an overlay is being drawn for (inside `draw2d` / `draw3d`) |
+| `robots()` · `robotLabel(origin)` · `setRobotVisible(origin, on)` · `focusRobot()` / `reference()` · `setFocusRobot(origin)` · `drawingRobot()` | Connected robots `{origin, name, id, visible, label}`, their label `name(id6)`, the draw toggle, the reference ★ (set it — also makes it a target), and the robot an overlay is being drawn for (inside `draw2d` / `draw3d`) |
+| `targets()` · `isTarget(origin)` · `setTarget(origin, on)` · `selectAllTargets()` · `selectNoTargets()` · `targetsText()` | The header targets (tags), edit them (the last target cannot be removed; "none" keeps only ★), and the "★ robot1(…) +1" text. Events: `robot-targets` (targets or ★ changed), `robot-focus` (★ changed) |
+| `rpcTargets(method, params, timeoutMs)` → `Promise<[{origin, value} \| {origin, error}]>` · `noteReferenceOnly(what)` | The same RPC to every target at once; toast that a command goes to ★ only |
+| `addPanel(title, {route, routeNote, allRobots})` | `route: 'targets'` when the panel's commands go to every target (Teleop · SLAM · Navigation) — default `'reference'`; `routeNote` is appended to the "→ ★ …" line; `allRobots: true` = no line |
+| `setRobotLinks(map)` | `Map(origin → {rtt_ms})` for the picker's rtt column (the Apps plugin feeds it) |
 | `onTopic(name, cb, {allOrigins: true})` | `cb(message, origin)` for every robot instead of only the focused one |
-| `addRobotView({robot, mode, title})` | A view tab for one robot, or `robot: '*'` for all of them with the robot table |
+| `addSceneView({mode, title, closable, open})` | The one **2D 맵** (`mode: 'map'`) or **3D 맵** (`'3d'`) tab of a ws without built-in views; it draws the header targets with the robot table. Always has the 2D · 3D tools strip |
 | `setMapSource(source)` · `mapSource()` · `addSceneControl(element)` · `setViewRobotExtra(fn)` | The floor map of the multi-robot views, the bottom-right box, and extra note / button per robot row (see above) |
 | `onEvent(name, cb)` → dispose function | Receive events during RPC processing |
 | `getParameters(node, names)`, `setParameters(node, params)`, `describeParameters(node, names)` | `params/get` · `params/set` · `params/describe` |
-| `sendTwist(topic, linear, angular, lateral = 0, vertical = 0)`, `sendJointState(topic, names, positions)` | Publish from the browser |
+| `sendTwist(topic, linear, angular, lateral = 0, vertical = 0, to?)`, `sendJointState(topic, names, positions)` | Publish from the browser. `sendTwist` goes to every header target (`to` = a list of tags overrides, e.g. stop-all) |
 | `setTeleopSpeed(linear, angular)` | Speed shared by keyboard and Teleop (0.03–0.30, 0.2–1.8; linear up to 1.0 after `enableDroneKeys()`) |
 | `onTeleopSpeed(cb)` | Called as `cb(linear, angular)` when `Q`/`Z` change the speed |
 | `enableDroneKeys()` | Add keyboard `U`/`O` (sideways) and `I`/`K` (up/down) |

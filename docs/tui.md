@@ -1,70 +1,59 @@
 # tui/ — terminal viewer
 
-A viewer you can use over SSH on the robot, or on a device without a desktop. It puts tabs on top of [FTXUI](https://github.com/ArthurSonzogni/FTXUI), and **every tab is a plugin**. The structure mirrors `qt/` (IVizPlugin/VizHost).
+A viewer you can use over SSH on the robot, or on a device without a desktop. It is built on [FTXUI](https://github.com/ArthurSonzogni/FTXUI) with the OOP framework described in [architecture.md](architecture.md) (App · Window · Page · Menu · Dialog · View), and **every feature is a plugin**.
 
 ```bash
-./build/tui/srf_viz_tui --robot 127.0.0.1:9000 [--token T] [--plugins topics,log]
+./build/tui/srf_viz_tui --robot 127.0.0.1:9000 [--robot HOST:PORT]... [--token T] [--plugins map,teleop,topics] [--title T] [--fixed-frame F]
 ```
 
-| Key | |
+`?` shows the keys of the current screen; `q` · Ctrl+C quits (engine logs go to `$TMPDIR/srf_viz_tui.log` while it runs).
+
+## Default plugins (features/)
+
+| id | What it does |
 |---|---|
-| `1`–`9` · mouse | Select tab |
-| Arrows · Enter · wheel | Move within a tab |
-| `q` · Ctrl+C | Quit (engine logs go to `$TMPDIR/srf_viz_tui.log` while it runs) |
+| `map` | Shared map (grid · costmap · scan · robots · paths) with layer toggles |
+| `teleop` | Drive the focus robot (or several) on `cmd_vel_teleop` |
+| `teleop_drone` | Same dialog with the drone profile (side · up/down); not on by default — add it with `--plugins` or in the app's `main` |
+| `topics` | Topic list; subscribes to **only the one** you open (rate · size · JSON) |
+| `log` | `rosout` with level filter and alert |
+| `diagnostics` | Overall state and every status |
+| `apps` | One card per App that publishes `srf/apps` |
 
-## Core plugins
+With no `--plugins`, every plugin added with `by_default = true` is installed, in the order it was added.
 
-| id | Tab | What it does |
-|---|---|---|
-| `topics` | `토픽` (Topics) | The robot's topic list. Subscribes to **only the one** you select and shows rate, size, count and content (JSON). It never subscribes to everything, so cameras and maps don't saturate the link |
-| `teleop` | `주행` (Drive) | `w/s` speed · `a/d` turn (arrow keys work too) · space or `x` to stop · `t` cycles the robot it drives (all → robot 1 → robot 2 → … → all). Sends on `cmd_vel_teleop` (twist_mux teleop priority) every 0.1 s |
-| `log` | `로그` (Log) | Last 1000 lines of `rosout`. `d/i/w/e` for all/INFO+/WARN+/ERROR+ |
-| `diagnostics` | `진단` (Diagnostics) | Overall state and every status (`diagnostic_aggregator`, or `diagnostics` gathered per name). ↑↓ selects, the right side shows its values ([plugins/diagnostics](../plugins/diagnostics)) |
-| `apps` | `Apps` | The Apps dashboard: one card per App that publishes `srf/apps`, with its topics and services ([plugins/apps](../plugins/apps)) |
-
-With no `--plugins`, all of these tabs are shown, in this order.
-| `resources` | `자원` (Resources) | Moved to [srf-system-agent](https://github.com/dooboostore-robotics/srf-system-agent)'s `viz/tui`: `srf_system_agent::viz::register_tui_plugins(registry)`, target `srf_system_agent::viz_tui` |
+Library features live in each library's `viz/tui` (target `<lib>::viz_tui`), with their screen-independent models in `viz/core` (`<lib>::viz_core`, shared with the Qt panel): e.g. srf-nav `NavigationTuiPlugin` · `SlamTuiPlugin`, srf-tf `FramesTuiPlugin`, srf-system-agent `ResourcesTuiPlugin`.
 
 ## Writing a plugin
 
+A plugin gets the `App` once in `install` and adds routes, main-menu lines, state cells and map layers (see any `viz/tui/*_plugin.cpp`, e.g. opencr-srf):
+
 ```cpp
-#include <ftxui/component/component.hpp>
-#include "srf_engine/msgs.hpp"
-#include "srf_engine/node.hpp"
-#include "srf_viz/tui/tui_plugin.hpp"
-
-class SpeedPlugin final : public srf_viz::tui::TuiPlugin {
+class OpenCrTuiPlugin final : public srf_viz::tui::Plugin {
  public:
-  SpeedPlugin() : TuiPlugin({"speed", "Speed"}) {}
-  void initialize(srf_viz::tui::TuiHost& host) override {
-    // Subscription callbacks arrive on an executor thread → values shared with the screen need atomics/mutexes.
-    host.node().subscribe<srf_engine::msgs::Odometry>("odom", [speed = speed_](const srf_engine::msgs::Odometry& odom) {
-      *speed = odom.twist.twist.linear.x;
-    });
-    host.add_tab("Speed", ftxui::Renderer([speed = speed_] {  // the screen redraws every 0.1 s
-      return ftxui::text(" " + std::to_string(speed->load()) + " m/s");
-    }));
+  [[nodiscard]] srf_viz::tui::PluginInfo info() const override { return {"opencr", "OpenCR"}; }
+  void install(srf_viz::tui::App& app) override {
+    status_ = std::make_unique<srf_viz::core::DeviceStatus>(app.store(), "OpenCR");  // core model (viz/core)
+    app.navigator().route("opencr", [this](const srf_viz::core::Params&) { return std::make_unique<OpenCrPage>(*status_); });
+    app.window().main_menu().add<srf_viz::tui::GoMenu>("c", "OpenCR", app.window(), [&app] { return app.navigator().make("opencr"); });
   }
-
  private:
-  std::shared_ptr<std::atomic<double>> speed_ = std::make_shared<std::atomic<double>>(0.0);
+  std::unique_ptr<srf_viz::core::DeviceStatus> status_;
 };
 ```
 
-- Subscriptions and timers created through `host.node()` are cleaned up by the core when the screen closes. Anything you create yourself (`TopicType::subscribe` etc.) must be torn down in `shutdown()`.
-- To receive keys, wrap with `ftxui::CatchEvent` or inherit `ComponentBase` and implement `OnEvent`/`OnRender` (`plugins/teleop/tui/teleop_tui_plugin.cpp`). Only keys the tab doesn't consume reach the global handlers (`q`, `1`–`9`).
-- For graphics, FTXUI `canvas` (pixels via braille characters) can draw maps and scans.
+Keep parsing and computation in a `core` class (no FTXUI) so the Qt panel and tests can use it; the page only draws.
 
 ### Adding to a project app
 
-As with `qt/`, the project owns its `main` and puts the core plugins plus its own into the registry.
+The project owns its `main`: the launcher + the default plugins + its own (like `src/tui/launch/main.cpp`).
 
 ```cpp
-srf_viz::tui::TuiPluginRegistry registry;
-srf_viz::tui::register_tui_plugins(registry);
-registry.add("speed", [] { return std::make_unique<SpeedPlugin>(); });
-// ... srf_engine::App app(nullptr, network);
-return srf_viz::tui::VizTui(options, std::move(registry), app.context()).run();
+auto parsed = srf_viz::tui::CommandLine::parse(argc, argv);
+srf_viz::tui::PluginRegistry registry;
+srf_viz::features::DefaultTuiPlugins::add_to(registry);
+registry.add("opencr", [] { return std::make_unique<opencr_srf::viz::OpenCrTuiPlugin>(); });
+return srf_viz::tui::Launcher(parsed.options, std::move(registry)).run();
 ```
 
 ```bash
@@ -73,6 +62,7 @@ cmake -S srf-viz -B build -DSRF_VIZ_TUI_PROJECT_DIR=/path/to/my-ws/viz/tui   # t
 
 ```cmake
 # my-ws/viz/tui/CMakeLists.txt
-add_executable(my_viz_tui main.cpp speed_plugin.cpp)
-target_link_libraries(my_viz_tui PRIVATE srf_viz::tui_plugins)
+add_subdirectory(<opencr-srf>/viz ${CMAKE_CURRENT_BINARY_DIR}/opencr_srf_viz)
+add_executable(my_viz_tui main.cpp)
+target_link_libraries(my_viz_tui PRIVATE srf_viz::features_tui opencr_srf::viz_tui)
 ```

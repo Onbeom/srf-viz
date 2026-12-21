@@ -1,0 +1,26 @@
+#include "srf_viz/core/presentation/dialogs/confirm_dialog_model.hpp"
+
+#include <utility>
+
+namespace srf_viz::core {
+
+ConfirmDialogModel::ConfirmDialogModel(ConfirmSpec spec, std::function<void(bool)> done)
+    : DialogModel(spec.title, spec.body), spec_(std::move(spec)), done_(std::move(done)) {}
+
+std::string ConfirmDialogModel::footer() const {
+  return std::string(spec_.default_yes ? "[Y/n]" : "[y/N]") + "  y 예 · n/Esc 아니오 · Enter 기본";
+}
+
+DialogModel::Outcome ConfirmDialogModel::finish(bool yes) {
+  if (done_) done_(yes);
+  return Outcome::Close;
+}
+
+DialogModel::Outcome ConfirmDialogModel::on_key(const Key& key) {
+  if (key == "y" || key == "Y") return finish(true);
+  if (key == "n" || key == "N" || is_cancel(key)) return finish(false);
+  if (key == "enter") return finish(spec_.default_yes);
+  return Outcome::Continue;
+}
+
+}  // namespace srf_viz::core

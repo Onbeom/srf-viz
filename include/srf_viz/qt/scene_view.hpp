@@ -11,6 +11,7 @@
 #include <QWidget>
 
 #include <array>
+#include <functional>
 #include <cstdint>
 #include <deque>
 #include <tuple>
@@ -49,6 +50,8 @@ class SceneView : public QWidget {
 
  public:
   explicit SceneView(VizModel& model, QWidget* parent = nullptr);
+  // 3D 겹침 토글 (Visual · Collision · Axes …) — 창이 가운데 탭 줄 아래 도구 줄에 둔다
+  [[nodiscard]] QToolBar* view_tools() const { return view_tools_; }
 
   void set_enabled(const std::string& key, bool value);
   [[nodiscard]] bool enabled(const std::string& key) const;
@@ -78,6 +81,13 @@ class SceneView : public QWidget {
   void set_teleop_enabled(bool enabled);
   [[nodiscard]] QString help_text() const;
 
+  // 플러그인 그림 (웹 host.addOverlay 의 3D 쪽): at(x, y, z) = map 좌표 → 화면 점 (카메라 뒤 · TF 없음이면 nullopt)
+  using Overlay = std::function<void(QPainter& painter, const std::function<std::optional<QPointF>(double, double, double)>& at)>;
+  void add_overlay(Overlay overlay);
+  // 바닥 한 점 찍기: 다음 왼쪽 클릭이 닿은 바닥의 map 좌표를 한 번 넘긴다. Esc · 새 pick 이면 취소 (nullopt)
+  using Pick = std::function<void(std::optional<QPointF> map_point)>;
+  void pick_point(Pick pick);
+
  signals:
   void follow_changed(bool follow);
   void teleop_scale_changed(double scale);
@@ -99,7 +109,6 @@ class SceneView : public QWidget {
   void keyReleaseEvent(QKeyEvent* event) override;
   void focusOutEvent(QFocusEvent* event) override;
   void leaveEvent(QEvent* event) override;
-  void resizeEvent(QResizeEvent* event) override;
 
  private:
   struct Camera {
@@ -179,6 +188,7 @@ class SceneView : public QWidget {
   bool follow_ = true;
   QVector3D follow_target_{0.0F, 0.0F, 0.1F};
   std::deque<QVector3D> trail_;
+  std::string trail_robot_;  // 보는 로봇이 바뀌면 지나온 길을 새로 시작한다
   std::unique_ptr<srf_engine::UrdfRobot> robot_;
   std::string robot_source_;
   std::map<std::string, std::vector<std::array<QVector3D, 3>>> mesh_cache_;
@@ -209,6 +219,8 @@ class SceneView : public QWidget {
   double last_linear_ = 0.0;
   double last_angular_ = 0.0;
   QTimer* teleop_timer_ = nullptr;
+  std::vector<Overlay> overlays_;
+  Pick pick_;
 };
 
 }  // namespace srf_viz::qt

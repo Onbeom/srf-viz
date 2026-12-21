@@ -6,18 +6,22 @@
 #include <future>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "apps_view.hpp"
 #include "srf_viz/qt/viz_plugin.hpp"
 
 class QLabel;
+class QPushButton;
 class QTextBrowser;
 class QTimer;
 class QTreeWidget;
 
 namespace srf_viz::qt {
 
-// Apps 탭 (웹 Apps 탭과 같다): srf/apps 를 낸 App 마다 한 줄 + 그 아래 연결 (왕복 지연 · 속도 · 큐 · 버림 · 1 분 추이).
+// Apps 탭 (웹 Apps 탭과 같다): srf/apps 를 낸 모든 App 마다 한 줄 + 그 아래 연결 (왕복 지연 · 속도 · 큐 · 버림 · 1 분 추이).
+// 붙은 App 마다 (구분 없음) 대상 칸 · 겹쳐 그리기 칸 (몸 · S · P · T) · 오른쪽 클릭 (★ · 2D · 3D). App 찾기 = 안 붙은 App.
+// 다시 켠 App 의 옛 id 는 새 id 에 합친다 (AppsView).
 // 안 들리는 App 은 멈춘 채 흐려지다 60 초에 사라진다. App 을 누르면 오른쪽에 srf/apps/<id> (토픽 · 구독 · 서비스, 겹침 !),
 // 다시 누르면 닫힌다. 펼친 동안 5 초마다 다시 받는다.
 class AppsPlugin final : public QObject, public VizPlugin {
@@ -35,7 +39,11 @@ class AppsPlugin final : public QObject, public VizPlugin {
   void fetch_detail();
   void show_detail(const AppDetail& detail);
 
+  VizHost* host_ = nullptr;
   std::unique_ptr<AppsView> view_;
+  QPushButton* find_ = nullptr;
+  QLabel* found_ = nullptr;
+  std::future<std::vector<srf_engine::net::DiscoveredPeer>> finding_;  // 로봇 찾기 (비콘 1.5 초)
   QLabel* summary_ = nullptr;
   QTreeWidget* tree_ = nullptr;
   QTextBrowser* detail_ = nullptr;

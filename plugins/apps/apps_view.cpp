@@ -5,6 +5,7 @@
 #include <set>
 
 #include "srf_engine/context.hpp"
+#include "srf_engine/net/net_peer.hpp"
 #include "srf_engine/util/json.hpp"
 
 namespace srf_viz {
@@ -53,8 +54,7 @@ AppsView::AppsView(srf_engine::Node& node) : node_(node) {
   });
 }
 
-std::vector<AppCard> AppsView::snapshot() {
-  const auto now = Clock::now();
+std::vector<AppCard> AppsView::snapshot(Clock::time_point now) {
   std::vector<AppCard> cards;
   std::lock_guard<std::mutex> lock(mutex_);
   for (auto it = apps_.begin(); it != apps_.end();) {
@@ -90,6 +90,17 @@ std::vector<AppCard> AppsView::snapshot() {
     }
     cards.push_back(std::move(card));
   }
+  // 다시 켠 App: 같은 이름이 새 id 로 들리면 멈춘 옛 id 는 바로 잊는다 (core::AppsModel 과 같은 규칙 — 흐린 옛 줄이 안 남게)
+  std::set<std::string> live;
+  for (const auto& card : cards) {
+    if (!card.stale) live.insert(card.app);
+  }
+  cards.erase(std::remove_if(cards.begin(), cards.end(), [&](const AppCard& card) {
+                if (!card.stale || live.count(card.app) == 0) return false;
+                apps_.erase(card.id);
+                return true;
+              }),
+              cards.end());
   std::sort(cards.begin(), cards.end(), [](const AppCard& a, const AppCard& b) {
     return app_label(a.app, a.id) < app_label(b.app, b.id);
   });
@@ -123,7 +134,7 @@ AppDetail AppsView::detail(const std::string& id) {
   }
   const auto mine = got.find(id);
   if (mine == got.end()) {
-    if (detail.error.empty()) detail.error = "응답이 없다 (끊겼거나 옛 버전)";
+    if (detail.error.empty()) detail.error = "응답이 없다 (끊겼다)";
     return detail;
   }
   detail.publishes = mine->second.publishes;
@@ -170,6 +181,19 @@ std::string spark(const std::vector<double>& values) {
   return out;
 }
 
-std::string app_label(const std::string& app, const std::string& id) { return app + "#" + id.substr(0, 6); }
+std::string app_label(const std::string& app, const std::string& id) { return id.empty() ? app : app + "(" + id.substr(0, 6) + ")"; }
+
+std::vector<srf_engine::net::DiscoveredPeer> AppsView::discover_missing(const std::string& self) {
+  const auto found = srf_engine::net::discover(1.5);
+  std::set<std::string> heard;
+  for (const auto& card : snapshot()) {
+    if (!card.stale) heard.insert(card.app);
+  }
+  std::vector<srf_engine::net::DiscoveredPeer> out;
+  for (const auto& peer : found) {
+    if (peer.name != self && heard.count(peer.name) == 0) out.push_back(peer);
+  }
+  return out;
+}
 
 }  // namespace srf_viz

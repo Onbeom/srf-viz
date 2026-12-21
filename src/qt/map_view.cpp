@@ -5,7 +5,6 @@
 #include <QMouseEvent>
 #include <QPolygonF>
 #include <QPainter>
-#include <QPushButton>
 #include <QResizeEvent>
 #include <QWheelEvent>
 
@@ -16,6 +15,7 @@
 #include <exception>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "srf_engine/math.hpp"
@@ -30,25 +30,10 @@ MapView2D::MapView2D(VizModel& model, QWidget* parent) : QWidget(parent), model_
   setMouseTracking(true);
   setFocusPolicy(Qt::StrongFocus);
   setAttribute(Qt::WA_InputMethodEnabled, false);
-  fit_button_ = new QPushButton("Fit map", this);
-  fit_button_->setStyleSheet(
-      "QPushButton { background:#171c26; border:1px solid #2a3242; border-radius:4px; padding:4px 10px; color:#d7dde8; }"
-      "QPushButton:hover { background:#202838; }");
-  fit_button_->adjustSize();
-  connect(fit_button_, &QPushButton::clicked, this, &MapView2D::fit_map);
-  place_fit_button();
-}
-
-void MapView2D::place_fit_button() {
-  if (fit_button_ != nullptr) {
-    fit_button_->move(width() - fit_button_->width() - 12, 10);
-    fit_button_->raise();
-  }
 }
 
 void MapView2D::resizeEvent(QResizeEvent* event) {
   QWidget::resizeEvent(event);
-  place_fit_button();
   if (!fitted_once_) {
     fit_map();
   }
@@ -59,6 +44,16 @@ void MapView2D::set_tool(const std::string& tool) {
   tool_dragging_ = false;
   emit tool_changed(QString::fromStdString(tool_));
   update();
+}
+
+void MapView2D::add_overlay(Overlay overlay) {
+  if (overlay) overlays_.push_back(std::move(overlay));
+}
+
+void MapView2D::pick_point(Pick pick) {
+  if (pick_) std::exchange(pick_, nullptr)(std::nullopt);
+  pick_ = std::move(pick);
+  setCursor(pick_ ? Qt::CrossCursor : Qt::ArrowCursor);
 }
 
 void MapView2D::set_waypoints(const std::vector<std::tuple<double, double, double>>& waypoints) {
@@ -125,7 +120,7 @@ void MapView2D::fit_map() {
   }
   offset_x_ = (static_cast<double>(width()) - width_m * zoom_) / 2.0;
   offset_y_ = (static_cast<double>(height()) + height_m * zoom_) / 2.0;
-  fitted_once_ = true;
+  fitted_once_ = isVisible();  // 숨은 탭에서 맞추면 크기가 틀리다 — 보일 때 (resize) 다시 맞춘다
   update();
 }
 
@@ -396,6 +391,10 @@ void MapView2D::paintEvent(QPaintEvent* event) {
   }
 
   // 실제 주행 궤적 (진짜 경로)
+  if (const auto focus = model_.focus_robot(); focus != trail_robot_) {
+    trail_robot_ = focus;
+    trail_.clear();
+  }
   if (const auto robot = tf("map", "base_footprint")) {
     const double rx = robot->transform.translation.x;
     const double ry = robot->transform.translation.y;
@@ -482,6 +481,13 @@ void MapView2D::paintEvent(QPaintEvent* event) {
     painter.drawEllipse(point(0.0, 0.0), 3.0, 3.0);
   }
 
+  const auto at = [this](double x, double y) { return to_screen(x, y); };
+  for (const auto& overlay : overlays_) {
+    painter.save();
+    overlay(painter, at, zoom_);
+    painter.restore();
+  }
+
   // 도구 드래그 미리보기 (2D Pose Estimate / Goal / Multi)
   if (tool_dragging_) {
     QColor color(80, 235, 145, 240);
@@ -519,21 +525,29 @@ void MapView2D::paintEvent(QPaintEvent* event) {
                      .arg(image_.height())
                      .arg(resolution_, 0, 'f', 2)
                      .arg(zoom_, 0, 'f', 1);
-  try {  // 로봇의 지금 자리 (map → base_link)
+  try {  // 기준 ★ 로봇의 지금 자리 (map → base_link — TF 는 ★ 것만 받는다)
     const auto robot = model_.tf_buffer().lookup_transform("map", "base_link");
-    info += QString("   robot x %1 y %2 z %3 m yaw %4°")
+    const auto reference = model_.focus_robot();
+    info += QString("   %1 x %2 y %3 z %4 m yaw %5°")
+                .arg(reference.empty() ? QString("robot") : "★ " + QString::fromStdString(model_.app_label(reference)))
                 .arg(robot.transform.translation.x, 0, 'f', 2)
                 .arg(robot.transform.translation.y, 0, 'f', 2)
                 .arg(robot.transform.translation.z, 0, 'f', 2)
                 .arg(srf_engine::math::yaw_of(robot.transform.rotation) * 180.0 / 3.14159265358979, 0, 'f', 0);
   } catch (const std::exception&) {
   }
+  if (has_cursor_ && underMouse()) info += QString("   cursor %1, %2").arg(cursor_map_.x(), 0, 'f', 2).arg(cursor_map_.y(), 0, 'f', 2);
   painter.fillRect(QRect(8, 8, painter.fontMetrics().horizontalAdvance(info) + 16, 24), QColor(8, 10, 14, 185));
   painter.drawText(16, 25, info);
 }
 
 void MapView2D::mousePressEvent(QMouseEvent* event) {
   setFocus(Qt::MouseFocusReason);
+  if (event->button() == Qt::LeftButton && pick_ && !image_.isNull()) {
+    unsetCursor();
+    std::exchange(pick_, nullptr)(to_map(event->position()));
+    return;
+  }
   if (event->button() == Qt::LeftButton && !tool_.empty()) {
     tool_dragging_ = true;
     tool_start_map_ = to_map(event->position());
@@ -549,6 +563,9 @@ void MapView2D::mousePressEvent(QMouseEvent* event) {
 }
 
 void MapView2D::mouseMoveEvent(QMouseEvent* event) {
+  cursor_map_ = to_map(event->position());  // 정보 줄의 커서 좌표 (웹처럼 머리 줄이 아니라 지도 위)
+  has_cursor_ = true;
+  if (!tool_dragging_ && !dragging_) update();
   if (tool_dragging_) {
     tool_current_map_ = to_map(event->position());
     update();
@@ -583,6 +600,11 @@ void MapView2D::mouseReleaseEvent(QMouseEvent* event) {
 }
 
 void MapView2D::keyPressEvent(QKeyEvent* event) {
+  if (event->key() == Qt::Key_Escape && pick_) {
+    pick_point(nullptr);
+    event->accept();
+    return;
+  }
   const int code = qwerty_key(event);
   if (event->isAutoRepeat()) {
     event->accept();

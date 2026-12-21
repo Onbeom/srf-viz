@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QMainWindow>
+#include <QPointer>
+#include <QSet>
 
 #include <map>
 #include <memory>
@@ -8,21 +10,26 @@
 #include <vector>
 
 #include "srf_engine/context.hpp"
+#include "srf_viz/qt/robot_overlays.hpp"
 #include "srf_viz/qt/scene_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
 #include "srf_viz/qt/viz_plugin.hpp"
 
 class QCheckBox;
+class QAction;
 class QComboBox;
 class QDockWidget;
 class QLabel;
 class QTableWidget;
 class QTabWidget;
 class QTimer;
+class QToolBar;
+class QToolButton;
 
 namespace srf_viz::qt {
 
 class MapView2D;
+class TopicDialog;
 
 // 코어 Viz 창. 화면/토픽/TF/디스플레이 토글만 담당한다.
 // 텔레옵, SLAM/지도, 주행 목표, 매니퓰레이터는 플러그인으로 붙인다.
@@ -40,6 +47,8 @@ class VizWindow : public QMainWindow, public VizHost {
   void add_dock(QDockWidget* dock, Qt::DockWidgetArea area) override;
   void add_tab(QWidget* tab, const QString& title, bool make_current = false) override;
   void show_tab(QWidget* tab) override;
+  [[nodiscard]] RobotOverlays* robot_overlays() override { return robot_overlays_.get(); }
+  void show_scene(bool three_d) override { show_tab(three_d ? scene_page_ : map_page_); }
   void load_plugins(VizPluginRegistry& registry, const std::vector<std::string>& ids);
 
   void set_fixed_frame(const std::string& frame);
@@ -47,19 +56,42 @@ class VizWindow : public QMainWindow, public VizHost {
   void set_tab(int index);
   void set_tab(const std::string& name);
   void set_camera_distance(double distance);
-  // 호환용: 실제 텔레옵/매니퓰레이터는 플러그인이 만든다.
-  void set_manual_panels(bool teleop, bool manipulator);
   [[nodiscard]] bool save_screenshot(const QString& path);
 
  private:
   void build_panel(QWidget* panel);
   void refresh_topics();
+  void open_topic(const std::string& topic);
+  void remember_topic_off(const QString& topic, bool off);
+  // 가운데 보기 탭: closable 이면 × (닫으면 탭만 빠지고 위젯은 산다 — 탭 줄 끝 "+ ▾" 에서 다시 연다). 닫힘은 QSettings 에 기억한다
+  void add_view(QWidget* page, const QString& title, bool closable);
+  void add_close_button(int index, bool closable);
+  void close_view(int index);
+  void reopen_view(QWidget* page);
+  void remember_closed_views();
+  struct View {
+    QPointer<QWidget> page;
+    QString title;
+    bool closable = false;
+  };
+  std::vector<View> views_;  // 등록 차례 (닫힌 것도) — 다시 열 때 이 차례 자리에 끼운다
+  QToolButton* add_view_ = nullptr;
+  QWidget* scene_page_ = nullptr;  // 3D 탭 = 도구 줄 + scene_
+  QWidget* map_page_ = nullptr;    // Map 탭 = 도구 줄 (Fit map) + map_view_
 
   VizModel model_;
   std::vector<std::unique_ptr<IVizPlugin>> plugins_;
   SceneView* scene_ = nullptr;
   QTabWidget* tabs_ = nullptr;
   QTabWidget* control_tabs_ = nullptr;
+  QWidget* right_panel_ = nullptr;   // 탭 버튼 (웹처럼 여러 줄로 흐른다) + control_tabs_
+  QWidget* tab_buttons_ = nullptr;
+  std::vector<QPointer<QLabel>> route_lines_;  // 패널 머리 줄 "→ ★ … +1" (웹 .panel-route)
+  QToolButton* target_button_ = nullptr;      // 머리 줄 오른쪽 끝 대상 고르기 (◨ 왼쪽)
+  QAction* follow_action_ = nullptr;          // 3D 도구 줄 follow (F)
+  void open_targets();
+  void refresh_targets();  // 1 초마다 · 고름이 바뀔 때: 버튼 글 · 패널 줄 · QSettings
+  std::unique_ptr<RobotOverlays> robot_overlays_;
   QWidget* left_panel_ = nullptr;  // Displays · Topics (접을 수 있다)
   bool left_hidden_ = false;       // 좌 · 우 패널 접기 (상태 표시줄 ◧ ◨ · Ctrl+[ · Ctrl+]) — QSettings 에 기억한다
   bool right_hidden_ = false;
@@ -67,6 +99,10 @@ class VizWindow : public QMainWindow, public VizHost {
   MapView2D* map_view_ = nullptr;
   QComboBox* fixed_frame_ = nullptr;
   QTableWidget* table_ = nullptr;
+  QSet<QString> topics_off_;  // 사용자가 끈 토픽 (웹 srf.viz.topics.off) — QSettings 에 기억, 다시 보이면 끈다
+  QPointer<TopicDialog> topic_dialog_;
+  QLabel* offline_ = nullptr;  // 로봇 연결 끊김 (웹 offline-overlay)
+  bool was_connected_ = true;
   QLabel* stats_label_ = nullptr;
   QLabel* connection_label_ = nullptr;
   QLabel* tf_label_ = nullptr;

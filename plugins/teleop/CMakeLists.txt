@@ -1,4 +1,4 @@
-# Teleop (Qt 도크 · 터미널 탭 · 웹 패널): 키보드 · 버튼으로 cmd_vel_teleop (Twist) 을 낸다.
+# Teleop (Qt 도크 · 웹 패널): 키보드 · 버튼으로 cmd_vel_teleop (Twist) 을 낸다.
 # 각 화면의 소스를 srf-viz 코어 플러그인 묶음에 넣는다, 그래서 register_*_plugins 의 "teleop" 으로 켠다.
 
 if(TARGET srf_viz_qt_plugins)
@@ -7,9 +7,6 @@ if(TARGET srf_viz_qt_plugins)
   target_include_directories(srf_viz_qt_plugins PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/qt>)
 endif()
 
-if(TARGET srf_viz_tui_plugins)
-  target_sources(srf_viz_tui_plugins PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tui/teleop_tui_plugin.cpp)
-endif()
 
 if(TARGET srf_viz_web_core)
   target_sources(srf_viz_web_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/web/teleop_web_plugin.cpp)

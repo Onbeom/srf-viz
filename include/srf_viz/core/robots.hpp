@@ -1,0 +1,100 @@
+#pragma once
+// 이 viz 에 붙은 App 들 · "대상" (명령을 같이 받는 App 들) · "기준 ★" (focus — 화면 · 따라가기 · 한 App 에게만 가는 명령이 그 App).
+// 이름 = 그 App 의 Context::name() (보통 호스트 이름). App 이 있으면 대상은 1 개 이상이고 기준은 늘 대상 안에 있다.
+//   Store 의 latest() 는 기준 로봇 것 · Bus::publish/call 은 기준에게만 · Bus::publish_targets/call_targets 는 대상 모두에게.
+//   다른 App 이 하나도 없으면 (이 App 안) 기준 "" = 모두.
+// App 사이에 구분이 없다 (로봇 · viz · probe · tui 모두 같다) — 메시지를 보낸 App 은 모두 목록에 든다.
+//   (클래스 이름 Robots 는 예전 이름 그대로 — 뜻은 "붙은 App 들")
+#include <chrono>
+#include <map>
+#include <optional>
+#include <mutex>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "srf_engine/context.hpp"
+#include "srf_engine/net/origin.hpp"
+#include "srf_viz/core/app_label.hpp"
+#include "srf_viz/core/dispatcher.hpp"
+#include "srf_viz/core/lifetime.hpp"
+#include "srf_viz/core/signal.hpp"
+
+namespace srf_viz::core {
+
+class Robots {
+ public:
+  Robots(srf_engine::Context& context, Dispatcher& dispatcher);
+  Robots(const Robots&) = delete;
+  Robots& operator=(const Robots&) = delete;
+
+  // 이름순 · 같은 이름은 하나 (메시지를 보낸 App 모두)
+  [[nodiscard]] std::vector<std::string> names() const;
+  // 메시지를 보낸 App 을 알린다 (어느 스레드든). 처음 보는 App 이면 changed
+  void seen(const std::string& name);
+  // 그 이름의 App id (srf/apps · peer hello). 다시 켠 App 은 새 id 로 바뀐다 (어느 스레드든)
+  void identify(const std::string& name, const std::string& id);
+  // 그 로봇에게서 마지막으로 들은 뒤 [s] (못 들었으면 nullopt) · 지금 peer 로 붙어 있나 (화면 스레드)
+  [[nodiscard]] std::optional<double> last_seen_sec(const std::string& name, std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) const;
+  [[nodiscard]] bool connected(const std::string& name) const { return peers_.count(name) != 0; }
+  // 연결된 peer 목록을 다시 본다 (화면 스레드의 tick 에서). 바뀌었으면 changed
+  void refresh();
+
+  // 아래는 화면 스레드에서
+  // 기준 ★ (보는 로봇). 로봇이 있으면 늘 하나 (처음 로봇이 붙을 때 저절로 — prefer 한 이름이 있으면 그것)
+  [[nodiscard]] std::string focus() const;
+  // 화면에 그릴 로봇: 대상, "모두 보기" 면 첫 로봇 (이름순 — 웹의 처음 켜 둔 App 과 같다). 로봇마다 지도 · map→odom 이 달라
+  //   여럿을 한 버퍼에 섞으면 지도가 로봇마다 번갈아 바뀌고 TF 가 뒤섞였다. 명령 대상은 그대로 target() (모두)
+  [[nodiscard]] std::string shown() const;
+  // 기준을 바꾼다. 대상이 아니던 로봇이면 대상에도 넣는다 ("" = 기준 없음 — 로봇이 없을 때만 뜻이 있다)
+  void set_focus(const std::string& name);
+  // 대상 (이름순) · 그 로봇이 대상인가
+  [[nodiscard]] std::vector<std::string> targets() const;
+  [[nodiscard]] bool targeted(const std::string& name) const;
+  // 대상에 넣기 · 빼기. 마지막 대상은 못 뺀다 (1 대 이상). 기준을 빼면 남은 첫 대상이 기준
+  void set_targeted(const std::string& name, bool on);
+  // 모두 선택 (붙은 로봇 모두) · 모두 해제 (기준만 남긴다)
+  void select_all();
+  void select_none();
+  // 저장해 둔 고름 (이름 — 웹 localStorage · Qt QSettings · TUI 세션). 그 이름의 로봇이 붙으면 대상 · 기준이 된다
+  void prefer(std::vector<std::string> targets, const std::string& reference);
+  // 보이는 꼴 "이름(id6)" (app_label · id 를 모르면 이름, 이름이 비면 "이 App")
+  [[nodiscard]] std::string label(const std::string& name) const;
+  // 기준에게만 보낼 필터 (기준이 없으면 모두)
+  [[nodiscard]] srf_engine::net::AppFilter target() const;
+  // 대상 모두에게 보낼 필터들 (대상이 없으면 {모두} 하나)
+  [[nodiscard]] std::vector<srf_engine::net::AppFilter> target_filters() const;
+  // 대상 고르기 (웹 팝업 · Qt 팝업 · TUI 창) 의 줄: 로봇마다 ☑ 대상 · ★ 기준 · ● 살아 있음 · "이름(id6)" · 마지막 수신
+  struct Row {
+    std::string name;
+    std::string label;
+    bool targeted = false;
+    bool reference = false;
+    bool live = false;               // peer 로 붙어 있거나 kLiveSec 안에 들었다
+    std::optional<double> age_sec;   // 마지막 수신 뒤 (못 들었으면 없음)
+  };
+  static constexpr double kLiveSec = 5.0;
+  [[nodiscard]] std::vector<Row> rows(std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) const;
+  // 헤더 · 패널의 한 줄: "★ pak(00f7d6) +1" (로봇이 없으면 "")
+  [[nodiscard]] std::string targets_text() const;
+
+  Signal<> changed;
+
+ private:
+  void notify();
+
+  srf_engine::Context& context_;
+  Dispatcher& dispatcher_;
+  mutable std::mutex mutex_;
+  std::map<std::string, std::chrono::steady_clock::time_point> seen_;  // mutex_ · 이름 → 마지막으로 들은 때
+  std::set<std::string> peers_;  // 화면 스레드
+  std::string focus_;            // mutex_ (구독 콜백이 읽는다) · 기준 ★
+  std::set<std::string> targets_;  // mutex_ · 대상 (기준 포함)
+  std::set<std::string> wanted_;   // mutex_ · prefer 한 대상 이름 (아직 안 붙은 것도)
+  std::string wanted_focus_;       // mutex_
+  std::map<std::string, std::string> ids_;  // mutex_ · 이름 → 지금 id
+  Lifetime lifetime_;
+};
+
+}  // namespace srf_viz::core

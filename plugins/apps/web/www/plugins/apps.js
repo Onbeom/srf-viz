@@ -1,7 +1,9 @@
-import { element } from './util.js';
+import { element, button } from './util.js';
 
-// Apps 탭 (대시보드): srf/apps 를 낸 App 마다 카드 하나 — 이름 · id · 포트 · 붙는 곳 · 마지막 수신 · 연결마다 왕복 지연 · 속도 · 큐 · 버림 · 1 분 추이.
-//   안 들리는 App 은 그 자리에 멈춘 채 흐려지다 사라진다.
+// Apps 탭 (대시보드): srf/apps 를 낸 모든 App 마다 카드 하나 — "이름(id)" · 포트 · 붙는 곳 · 마지막 수신 · 연결마다 왕복 지연 · 속도 · 큐 · 버림 · 1 분 추이.
+//   srf 의 모든 것은 App 이다 — 구분 없이 카드마다 대상으로 · ★ 기준 · 2D / 3D 열기 · 그리기 켜고 끄기 (데이터가 없는 App 은 그냥 비어 있다).
+//   다시 켠 App (같은 이름의 새 id) 의 옛 카드는 멈추는 즉시 새 것으로 합친다. 안 들리는 App 은 그 자리에 멈춘 채 흐려지다 사라진다.
+//   App 찾기 = 같은 네트워크의 비콘 중 이 viz 에 안 붙은 App. 코어 2D · 3D 가 없는 ws (멀티 로봇) 는 여기서 "2D 맵" · "3D 맵" 을 등록한다.
 // srf/apps 토픽 (App 마다 2 초마다 자기 소개) 로 갱신하고, App 을 누르면 apps/detail (= srf/apps/<id>) 로
 // 내는 토픽 · 구독 · 서비스를 본다. 여러 App 이 같이 내는 토픽 · 주인이 둘 이상인 서비스는 ! (같은 App 을 두 번 띄운 실수).
 const STALE_MS = 5000;    // 이만큼 안 들리면 끊김
@@ -11,7 +13,7 @@ const RTT_BAD_MS = 100;
 const SHARED = new Set(['rosout', 'diagnostics', 'parameter_events', 'srf/apps']);  // 원래 App 마다 낸다
 
 const STYLE = `
-.apps-view { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 48px 10px 10px; overflow: hidden; color: var(--text); }
+.apps-view { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px; overflow: hidden; color: var(--text); }
 .apps-view.with-detail { grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); }
 .apps-view:not(.with-detail) > .apps-detail { display: none; }
 .apps-view > div { overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
@@ -34,6 +36,15 @@ const STYLE = `
 .apps-detail h3 { margin: 10px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
 .apps-detail .item { font-family: ui-monospace, monospace; font-size: 12px; padding: 1px 0; overflow-wrap: anywhere; }
 .apps-detail .warn { color: var(--warn); }
+.apps-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.apps-bar .apps-summary { margin: 0; }
+.apps-card .tag { font-size: 11px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 8px; color: var(--accent); }
+.apps-card .target { color: var(--accent); font-weight: 600; }
+.apps-card.target { border-color: var(--accent); }
+.apps-card .actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.apps-card .actions label { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+.apps-found .apps-card { cursor: default; opacity: 0.6; }
+.apps-hint { color: var(--muted); font-size: 12px; margin-top: 10px; line-height: 1.5; }
 `;
 
 const human = (bytes) => {
@@ -44,7 +55,7 @@ const human = (bytes) => {
   return unit ? `${value.toFixed(1)}${units[unit]}` : `${Math.round(value)}${units[unit]}`;
 };
 const ms = (value) => (value < 0 || value === undefined ? 'rtt -' : value < 10 ? `${value.toFixed(1)}ms` : `${Math.round(value)}ms`);
-const short = (info) => `${info.app}#${String(info.id).slice(0, 6)}`;
+const short = (info) => `${info.app}(${String(info.id).slice(0, 6)})`;  // host.robotLabel 과 같은 꼴
 
 // 최근 값들의 작은 선 그래프 (SVG)
 function spark(values, color) {
@@ -65,18 +76,67 @@ function spark(values, color) {
 }
 
 export function init(host) {
-  const view = host.addView({ id: 'apps', title: 'Apps', robots: 'none' })  // 모든 App 을 함께 본다;
+  const view = host.addView({ id: 'apps', title: 'Apps', robots: 'none' });  // 모든 App 을 함께 본다
   const style = document.createElement('style');
   style.textContent = STYLE;
   document.head.append(style);
   const root = element('div', 'apps-view');
   const left = element('div');
+  const bar = element('div', 'apps-bar');
   const summary = element('div', 'apps-summary');
   const grid = element('div', 'apps-grid');
-  left.append(summary, grid);
+  const found = element('div', 'apps-grid apps-found');  // App 찾기: 네트워크에 있는데 이 viz 에 안 붙은 App
+  const hint = element('div', 'apps-hint');
+  left.append(bar, grid, found, hint);
   const detail = element('div', 'apps-detail');
   root.append(left, detail);
   view.panel.append(root);
+
+  // ---- 뷰: 코어 2D · 3D 가 없으면 (멀티 로봇 ws) "2D 맵" · "3D 맵" 하나씩 — 헤더에서 고른 대상들을 그린다 (로봇마다 따로 여는 뷰는 없다) ----
+  const builtin = !!host.view('map');
+  if (!builtin) for (const mode of ['map', '3d']) host.addSceneView({ mode });
+  // 카드의 2D / 3D: 그 로봇을 기준 ★ (대상에도) 으로 하고 맵 탭을 연다
+  const openView = (origin, mode) => {
+    host.setFocusRobot(origin);
+    host.view(builtin ? mode : `${mode}@*`)?.open();
+  };
+
+  // ---- App 찾기 · 안내 (로봇이 붙어 올 이 viz 의 자리는 게이트웨이가 알려 준다) ----
+  let peerPort = 0;
+  let self = 'viz';
+  const showHint = () => {
+    hint.textContent = (peerPort
+      ? `로봇은 이 PC 의 :${peerPort} 로 붙어 온다 (로봇의 SRF_VIZ_SERVER). 안 보이면 로봇 엔진 · 와이파이 · PC 방화벽을 본다. `
+      : '이 viz 는 로봇 쪽 자리로 붙는다 (--robot). ') +
+      '헤더 왼쪽 "대상" (여기 · 2D/3D 의 App 표와 같은 값): ☑ 대상 = 텔레옵 · 정지 · SLAM · 지도 load 를 같이 받음, ★ 기준 = 화면 · 목표 · initialpose 를 받는 한 대.';
+  };
+  host.rpc('apps/discover', { seconds: 0 }).then((reply) => { peerPort = reply?.port || 0; self = reply?.self || self; showHint(); }).catch(() => showHint());
+  showHint();
+  const findButton = button(bar, 'App 찾기', async () => {
+    findButton.disabled = true;
+    findButton.textContent = '찾는 중…';
+    try {
+      const reply = await host.rpc('apps/discover', { seconds: 1.5 }, 8000);  // 로봇 엔진은 1 초마다 알린다
+      const now = Date.now();
+      const others = (reply?.apps || []).filter((app) => app.name !== self);
+      const missing = others.filter((app) => ![...apps.values()].some(({ info, at }) => info.app === app.name && now - at < STALE_MS));
+      found.replaceChildren(...missing.map((app) => {
+        const card = element('div', 'apps-card');
+        const head = element('div', 'head');
+        head.append(element('span', 'dot gone'), element('span', 'title', app.name));
+        card.append(head, element('div', 'meta', `찾음 ${app.host}:${app.port} — 이 viz 에 안 붙었다 (그 App 의 SRF_VIZ_SERVER 가 이 PC${peerPort ? `:${peerPort}` : ''} 인지 · 토큰${app.auth ? ' 필요' : ''})`));
+        return card;
+      }));
+      host.toast(`네트워크에서 ${others.length}개 찾음 · 안 붙은 것 ${missing.length}개`);
+    } catch (error) {
+      host.toast(`App 찾기: ${error.message}`);
+    } finally {
+      findButton.disabled = false;
+      findButton.textContent = 'App 찾기';
+    }
+  });
+  if (!builtin) for (const mode of ['map', '3d']) button(bar, `${mode === '3d' ? '3D' : '2D'} 맵 열기`, () => host.view(`${mode}@*`)?.open());
+  bar.append(summary);
 
   const apps = new Map();     // id → { info, at }
   const history = new Map();  // "자식|부모" (붙인 쪽 | 받은 쪽) → [{ rtt, tx, rx, dropped }]
@@ -114,19 +174,35 @@ export function init(host) {
 
   // 카드 하나 = App 하나 (srf/apps 를 들은 것). 안 들리면 그 자리에 멈춘 채 점점 흐려지다 FORGET_MS 에 사라진다
   const cardEls = new Map();  // id → 카드 요소 (다시 그려도 자리 · 누른 상태가 그대로)
+  let pressing = false;  // 누르는 동안 다시 그리지 않는다 (버튼이 바뀌어 누름이 사라지지 않게)
+  grid.addEventListener('pointerdown', () => { pressing = true; });
+  window.addEventListener('pointerup', () => { pressing = false; });
+  const originOf = (info) => `${info.app}(${info.id})`;  // 게이트웨이의 꼬리표 (이름(id 16 자리))
   function renderCards() {
+    if (pressing) return;
     const now = Date.now();
+    const live = new Set([...apps.values()].filter((entry) => now - entry.at <= STALE_MS).map((entry) => entry.info.app));
     for (const [id, entry] of apps) {
-      if (now - entry.at > FORGET_MS) {
+      // 잊는다: 오래 안 들림 · 또는 다시 켠 App 의 옛 id (같은 이름이 새 id 로 들린다 — core::AppsModel 과 같은 규칙)
+      if (now - entry.at > FORGET_MS || (now - entry.at > STALE_MS && live.has(entry.info.app))) {
         apps.delete(id);
         cardEls.get(id)?.remove();
         cardEls.delete(id);
       }
     }
+    const focus = host.reference();
+    const known = new Set(host.robots().map((app) => app.origin));  // 이 viz 가 메시지를 받은 App (고를 수 있다)
+    const isRobot = (info) => known.has(originOf(info));
+    const robotEntries = [...apps.values()].filter(({ info }) => isRobot(info));
     const stale = [...apps.values()].filter((entry) => now - entry.at > STALE_MS).length;
     summary.textContent = apps.size
-      ? `App ${apps.size}개${stale ? ` · 안 들림 ${stale}` : ''} · 2 초마다 srf/apps · ${STALE_MS / 1000} 초 안 들리면 멈춤 · ${FORGET_MS / 1000} 초에 사라짐`
-      : 'srf/apps 를 아직 못 들었다 (2 초마다 온다 · 옛 srf-engine 은 내지 않는다)';
+      ? `App ${apps.size}개 · 대상 ${host.targetsText() || '모두'}${stale ? ` · 안 들림 ${stale}` : ''} · ${STALE_MS / 1000} 초 안 들리면 멈춤 · ${FORGET_MS / 1000} 초에 사라짐`
+      : 'srf/apps 를 아직 못 들었다 (2 초마다 온다)';
+    // 헤더 대상 고르기 층의 rtt: 그 App 의 연결 중 가장 짧은 왕복 (보통 이 viz 로의 연결 하나)
+    host.setRobotLinks(new Map(robotEntries.map(({ info }) => {
+      const rtts = (info.links || []).map((link) => link.rtt_ms).filter((value) => value >= 0);
+      return [originOf(info), { rtt_ms: rtts.length ? Math.min(...rtts) : undefined }];
+    })));
     const ids = [...apps.keys()].sort((a, b) => short(apps.get(a).info).localeCompare(short(apps.get(b).info)));
     for (const id of ids) {
       const { info, at } = apps.get(id);
@@ -143,8 +219,14 @@ export function init(host) {
       card.style.opacity = live ? '1' : String(Math.max(0.25, 1 - ((age - STALE_MS) / (FORGET_MS - STALE_MS)) * 0.75));
       card.classList.toggle('stale', !live);
       card.classList.toggle('selected', id === selected);
+      const origin = originOf(info);
+      const robot = isRobot(info);
+      const target = robot && host.isTarget(origin);
+      const reference = robot && origin === focus;
+      card.classList.toggle('target', target);
       const head = element('div', 'head');
-      head.append(element('span', `dot ${live ? 'live' : 'gone'}`), element('span', 'title', info.app), element('span', 'id', `#${String(info.id).slice(0, 6)}`));
+      head.append(element('span', `dot ${live ? 'live' : 'gone'}`), element('span', 'title', short(info)));
+      if (target) head.append(element('span', 'target', reference ? '★ 기준 · 대상' : '대상'));
       const meta = element('div', 'meta', [
         info.listen ? `받음 :${info.listen}` : '받지 않음',
         info.servers?.length ? `붙는 곳 ${info.servers.join(', ')}` : '',
@@ -157,13 +239,39 @@ export function init(host) {
       for (const link of info.links || []) {
         const other = apps.get(link.id)?.info;
         const line = element('div', 'link');
-        line.append(element('span', 'peer', `${link.dir === 'out' ? '→' : '←'} ${other ? short(other) : `${link.app}#${String(link.id).slice(0, 6)}`}`));
+        line.append(element('span', 'peer', `${link.dir === 'out' ? '→' : '←'} ${other ? short(other) : short({ app: link.app, id: link.id })}`));
         // 붙인 쪽 기록 (자식|부모) — 받은 쪽 카드도 같은 연결의 추이를 보여 준다
         line.append(linkStats(link, link.dir === 'out' ? `${id}|${link.id}` : `${link.id}|${id}`));
         links.append(line);
       }
       if (!(info.links || []).length) links.append(element('div', 'muted', '연결 없음'));
       card.replaceChildren(head, meta, heard, links);
+      if (robot) {  // 대상 · 2D / 3D · 그리기 (누르면 상세가 열리지 않게)
+        const actions = element('div', 'actions');
+        actions.addEventListener('click', (event) => event.stopPropagation());
+        // 헤더의 대상 고르기와 같은 값: ☑ 대상 (명령을 같이 받음) · ★ 기준 (화면 · 목표 · initialpose)
+        const targetLabel = element('label');
+        const targetBox = document.createElement('input');
+        targetBox.type = 'checkbox';
+        targetBox.checked = target;
+        targetBox.addEventListener('change', () => { host.setTarget(origin, targetBox.checked); renderCards(); });
+        targetLabel.title = '대상 — 텔레옵 · 정지 · SLAM · 지도 load 를 같이 받는다';
+        targetLabel.append(targetBox, document.createTextNode('대상으로'));
+        actions.append(targetLabel);
+        const star = button(actions, reference ? '★ 기준' : '☆ 기준으로', () => { host.setFocusRobot(origin); renderCards(); });
+        star.title = '기준 ★ — 화면 · 따라가기 · 목표 · initialpose 가 이 App 것 (대상에도 들어간다)';
+        button(actions, '2D', () => openView(origin, 'map')).title = '이 App 을 기준 ★ 으로 하고 2D 맵을 연다';
+        button(actions, '3D', () => openView(origin, '3d')).title = '이 App 을 기준 ★ 으로 하고 3D 맵을 연다';
+        const draw = element('label');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = (host.robots().find((item) => item.origin === origin)?.visible) !== false;
+        box.addEventListener('change', () => host.setRobotVisible(origin, box.checked));
+        draw.title = '이 App 을 2D · 3D 에 그린다 (왼쪽 App Topics 의 체크와 같다)';
+        draw.append(box, document.createTextNode('그리기'));
+        actions.append(draw);
+        card.append(actions);
+      }
     }
   }
 
@@ -187,7 +295,7 @@ export function init(host) {
     detail.replaceChildren();
     const info = details.get(selected);
     if (!info) {
-      detail.append(element('div', 'apps-summary', selected ? '응답이 없다 (끊겼거나 옛 버전)' : 'App 을 누르면 토픽 · 서비스가 나온다 (다시 누르면 닫힌다)'));
+      detail.append(element('div', 'apps-summary', selected ? '응답이 없다 (끊겼다)' : 'App 을 누르면 토픽 · 서비스가 나온다 (다시 누르면 닫힌다)'));
       return;
     }
     const others = [...details.entries()].filter(([id]) => id !== selected).map(([, json]) => json);
@@ -201,7 +309,7 @@ export function init(host) {
     };
     detail.append(element('h3', '', `연결 (${(info.links || []).length})`));
     for (const link of info.links || []) {
-      detail.append(element('div', 'item', `${link.dir === 'out' ? '→' : '←'} ${link.app}#${String(link.id).slice(0, 6)}  ${link.endpoint}  ${ms(link.rtt_ms)}  ↑${human(link.tx_rate)}/s ↓${human(link.rx_rate)}/s  누적 ↑${human(link.tx_bytes)} ↓${human(link.rx_bytes)}  버림 ${link.dropped}`));
+      detail.append(element('div', 'item', `${link.dir === 'out' ? '→' : '←'} ${short({ app: link.app, id: link.id })}  ${link.endpoint}  ${ms(link.rtt_ms)}  ↑${human(link.tx_rate)}/s ↓${human(link.rx_rate)}/s  누적 ↑${human(link.tx_bytes)} ↓${human(link.rx_bytes)}  버림 ${link.dropped}`));
     }
     section('내는 토픽', info.publishes || [], (name) => SHARED.has(name) ? [] : others.filter((json) => json.publishes?.includes(name)).map(short));
     section('구독', info.subscribes || [], () => []);
@@ -211,6 +319,8 @@ export function init(host) {
   // 펼친 상세도 5 초마다 다시 받는다 (열려 있는 동안만)
   setInterval(() => { if (selected !== null) refreshDetail(selected); }, 5000);
   setInterval(renderCards, 1000);  // 메시지마다 다시 그리면 누르기 어렵다 · "몇 초 전" 이 흐른다
+  window.addEventListener('robot-focus', () => renderCards());
+  window.addEventListener('robot-targets', () => renderCards());
   renderCards();
   renderDetail();
 }

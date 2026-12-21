@@ -142,7 +142,8 @@ int qwerty_key(const QKeyEvent* event) {
 
 bool is_move_key(int key) {
   return key == Qt::Key_W || key == Qt::Key_A || key == Qt::Key_S || key == Qt::Key_D ||
-         key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_Left || key == Qt::Key_Right;
+         key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_Left || key == Qt::Key_Right ||
+         key == Qt::Key_U || key == Qt::Key_O || key == Qt::Key_I || key == Qt::Key_K;  // 드론: U/O 옆 · I/K 위아래
 }
 
 bool is_teleop_shortcut(int key) {

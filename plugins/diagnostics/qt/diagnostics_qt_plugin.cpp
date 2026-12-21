@@ -5,12 +5,18 @@
 #include <QDockWidget>
 #include <QHeaderView>
 #include <QLabel>
+#include <QStringList>
 #include <QMainWindow>
 #include <QTimer>
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QVBoxLayout>
 #include <QWidget>
+
+#include <algorithm>
+#include <map>
+#include <string>
+#include <vector>
 
 #include "diagnostics_view.hpp"
 #include "srf_viz/qt/viz_model.hpp"
@@ -91,6 +97,30 @@ void DiagnosticsPlugin::shutdown() {
   view_.reset();
 }
 
+namespace {
+
+// 로봇 여럿: "[이름] " 이 붙은 항목을 로봇별 가장 나쁜 상태로 (웹 요약 줄의 origin 별 상태). 이름 없는 항목은 "이 App"
+QString per_robot_summary(const std::vector<DiagnosticsRow>& rows) {
+  std::map<std::string, int> worst;
+  for (const auto& row : rows) {
+    std::string robot = "이 App";
+    if (row.name.rfind('[', 0) == 0) {
+      if (const auto end = row.name.find("] "); end != std::string::npos) robot = row.name.substr(1, end - 1);
+    }
+    auto [it, inserted] = worst.emplace(robot, row.level);
+    if (!inserted) it->second = std::max(it->second, static_cast<int>(row.level));
+  }
+  if (worst.size() < 2 && (worst.empty() || worst.begin()->first == "이 App")) return {};
+  QStringList parts;
+  for (const auto& [robot, level] : worst) {
+    parts << QString("%1: <span style='color:%2'>%3</span>")
+                 .arg(QString::fromStdString(robot), level_color(level).name(), diagnostic_level_name(level));
+  }
+  return parts.join(" · ");
+}
+
+}  // namespace
+
 void DiagnosticsPlugin::refresh() {
   if (!active_ || view_ == nullptr) {
     return;
@@ -104,6 +134,9 @@ void DiagnosticsPlugin::refresh() {
   } else {
     summary_->setText(QString("전체 상태 없음 (diagnostic_aggregator 가 없다) · %1").arg(source));
     summary_->setStyleSheet("color: #8e9bb0;");
+  }
+  if (const QString robots = per_robot_summary(snapshot.rows); !robots.isEmpty()) {
+    summary_->setText(summary_->text() + "<br>" + robots);
   }
 
   tree_->setUpdatesEnabled(false);

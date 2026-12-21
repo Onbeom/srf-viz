@@ -39,6 +39,7 @@ srf_engine::net::PeerNetworkOptions peer_network_options(const VizOptions& optio
   srf_engine::net::PeerNetworkOptions network;
   network.name = "srf_viz";
   network.token = options.token;
+  network.relay = options.peer_port != 0;  // 다른 앱이 이 Viz 를 거쳐 붙을 때만 중계 — 아니면 로봇끼리 토픽을 넘기는 허브가 된다
   if (!options.server.empty()) {
     const ServerAddress address = parse_server(options.server);
     network.add_server(address.host, address.port);

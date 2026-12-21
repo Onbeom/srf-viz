@@ -1,14 +1,18 @@
 #include "srf_viz/qt/viz_model.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <chrono>
 #include <utility>
 
+#include "srf_engine/math.hpp"
 #include "srf_engine/msgs/rcl_interfaces.hpp"
 #include "srf_engine/parameter_rpc.hpp"
 #include "srf_engine/control/controller_manager_node.hpp"
 #include "srf_engine/net/net_peer.hpp"
 #include "srf_engine/net/origin.hpp"
+#include "srf_engine/net/topic_codec.hpp"
+#include "srf_viz/core/robots.hpp"
 
 namespace srf_viz::qt {
 
@@ -65,54 +69,109 @@ VizModel::VizModel(srf_engine::Context& context)
 }
 
 VizModel::~VizModel() {
+  for (auto& [topic, subscription] : extra_subscriptions_) {
+    (void)topic;
+    subscription->cancel();
+  }
   node_.shutdown();
+}
+
+void VizModel::count_message(const std::string& topic) {
+  if (muted_.count(topic) != 0) {
+    return;
+  }
+  const double now = monotonic_now();
+  auto& stat = stats_[topic];
+  ++stat.count;
+  if (stat.count == 1) {
+    stat.first = now;
+  }
+  stat.last = now;
+}
+
+void VizModel::set_topic_subscribed(const std::string& topic, bool on) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (stats_.count(topic) != 0 && extra_subscriptions_.count(topic) == 0) {  // 코어 토픽
+      if (on) {
+        muted_.erase(topic);
+      } else {
+        muted_.insert(topic);
+      }
+      return;
+    }
+  }
+  const auto found = extra_subscriptions_.find(topic);
+  if (!on) {
+    if (found != extra_subscriptions_.end()) {
+      found->second->cancel();
+      extra_subscriptions_.erase(found);
+      std::lock_guard<std::mutex> lock(mutex_);
+      stats_.erase(topic);
+    }
+    return;
+  }
+  if (found != extra_subscriptions_.end()) {
+    return;
+  }
+  const auto type = remote_topics_.find(topic);
+  const auto* codec = type == remote_topics_.end() ? nullptr : srf_engine::net::find_topic_type(type->second);
+  if (codec == nullptr) {
+    return;  // 이 viz 가 풀 수 없는 타입 (register_topic_type 이 없다)
+  }
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    stats_[topic] = Stat{type->second, 0, 0.0, 0.0, false};
+  }
+  extra_subscriptions_[topic] = codec->subscribe(
+      context_.topics(), topic,
+      [this, topic](const void*) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        count_message(topic);
+      },
+      srf_engine::QOS_DEFAULT);
+}
+
+std::map<std::string, std::string> VizModel::remote_topics() {
+  auto* network = context_.peer_network();
+  if (network == nullptr) {
+    return {};
+  }
+  if (const double now = monotonic_now(); now - remote_requested_ > 2.0) {
+    network->request_remote_topics();
+    remote_requested_ = now;
+  }
+  remote_topics_ = network->remote_topics();
+  return remote_topics_;
 }
 
 void VizModel::subscribe_stats_only(const std::string& topic, const std::string& type, srf_engine::QoS qos) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    stats_[topic] = Stat{type, 0, 0.0, 0.0};
+    stats_[topic] = Stat{type, 0, 0.0, 0.0, qos.latched()};
   }
   if (topic == srf_tf::TF_TOPIC_NAME) {
     node_.subscribe<srf_engine::msgs::TFMessage>(
         topic,
         [this, topic](const srf_engine::msgs::TFMessage&) {
-          const double now = monotonic_now();
           std::lock_guard<std::mutex> lock(mutex_);
-          auto& stat = stats_[topic];
-          ++stat.count;
-          if (stat.count == 1) {
-            stat.first = now;
-          }
-          stat.last = now;
+          count_message(topic);
         },
         qos);
   } else if (topic == srf_tf::TF_STATIC_TOPIC_NAME) {
     node_.subscribe<srf_engine::msgs::TFMessage>(
         topic,
         [this, topic](const srf_engine::msgs::TFMessage&) {
-          const double now = monotonic_now();
           std::lock_guard<std::mutex> lock(mutex_);
-          auto& stat = stats_[topic];
-          ++stat.count;
-          if (stat.count == 1) {
-            stat.first = now;
-          }
-          stat.last = now;
+          count_message(topic);
         },
         qos);
   } else if (topic == kRosoutTopic) {
     node_.subscribe<srf_engine::msgs::Log>(
         topic,
         [this, topic](const srf_engine::msgs::Log&) {
-          const double now = monotonic_now();
           std::lock_guard<std::mutex> lock(mutex_);
-          auto& stat = stats_[topic];
-          ++stat.count;
-          if (stat.count == 1) {
-            stat.first = now;
-          }
-          stat.last = now;
+          count_message(topic);
         },
         qos);
   }
@@ -120,6 +179,10 @@ void VizModel::subscribe_stats_only(const std::string& topic, const std::string&
 
 void VizModel::store_log(const srf_engine::msgs::Log& log) {
   std::lock_guard<std::mutex> lock(mutex_);
+  mark_seen();
+  if (muted_.count(kRosoutTopic) != 0) {
+    return;
+  }
   logs_.push_back(log);
   while (logs_.size() > 50) {
     logs_.pop_front();
@@ -129,6 +192,10 @@ void VizModel::store_log(const srf_engine::msgs::Log& log) {
 void VizModel::store_diagnostics(const srf_engine::msgs::DiagnosticArray& message) {
   const double now = monotonic_now();
   std::lock_guard<std::mutex> lock(mutex_);
+  mark_seen();
+  if (muted_.count("diagnostics") != 0) {
+    return;
+  }
   auto merged = diagnostics_ ? std::make_shared<srf_engine::msgs::DiagnosticArray>(*diagnostics_)
                              : std::make_shared<srf_engine::msgs::DiagnosticArray>();
   merged->header = message.header;
@@ -294,8 +361,16 @@ std::vector<VizModel::TopicRow> VizModel::topic_rows() const {
   for (const auto& [topic, stat] : stats_) {
     const double span = stat.last - stat.first;
     const double hz = stat.count > 1 && span > 0.0 ? static_cast<double>(stat.count - 1) / span : 0.0;
-    rows.push_back(TopicRow{topic, stat.type, stat.count, hz, stat.count > 0 && now - stat.last < 2.0});
+    const bool extra = extra_subscriptions_.count(topic) != 0;
+    rows.push_back(TopicRow{topic, stat.type, stat.count, hz, stat.count > 0 && now - stat.last < 2.0,
+                            muted_.count(topic) == 0, !extra, stat.latched});
   }
+  for (const auto& [topic, type] : remote_topics_) {  // 코어가 안 받는 토픽 — 웹 카탈로그처럼 꺼진 채 보인다
+    if (stats_.count(topic) == 0) {
+      rows.push_back(TopicRow{topic, type, 0, 0.0, false, false, false, false});
+    }
+  }
+  std::sort(rows.begin(), rows.end(), [](const TopicRow& a, const TopicRow& b) { return a.topic < b.topic; });
   return rows;
 }
 
@@ -440,22 +515,22 @@ bool VizModel::trigger(const std::string& service, std::string& message) {
   }
 }
 
-void VizModel::publish_cmd_vel(double linear, double angular) {
+void VizModel::publish_cmd_vel(double linear, double angular, double lateral, double vertical) {
   srf_engine::msgs::Twist twist;
   twist.linear.x = linear;
+  twist.linear.y = lateral;
+  twist.linear.z = vertical;
   twist.angular.z = angular;
-  std::vector<std::string> targets;
-  {
-    std::lock_guard<std::mutex> lock(mutex_);
-    targets = teleop_targets_;
-  }
   // twist_mux의 teleop priority(100)를 타도록 cmd_vel_teleop로 보낸다.
-  // cmd_vel로 직접 보내면 smoother/collision monitor 출력과 경쟁한다.
-  if (targets.empty()) {
-    node_.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND);  // 화면 스레드 → 보는 로봇 (없으면 모두)
+  // cmd_vel로 직접 보내면 smoother/collision monitor 출력과 경쟁한다. 대상 모두에게 (로봇이 없으면 모두)
+  const auto names = targets();
+  if (names.empty()) {
+    if (!robots().empty()) return;  // 로봇이 붙었는데 대상이 아직 없다 (1 초 안): 모두에게 몰지 않는다
+    const srf_engine::net::detail::PublishTargetScope all(srf_engine::net::AppFilter{});
+    node_.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND);
     return;
   }
-  for (const auto& name : targets) {
+  for (const auto& name : names) {
     node_.publish("cmd_vel_teleop", twist, srf_engine::QOS_COMMAND, srf_engine::net::app_named(name));
   }
 }
@@ -466,8 +541,22 @@ bool VizModel::from_focus() const {
 }
 
 void VizModel::store_tf(const srf_engine::msgs::TFMessage& message, bool is_static) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    mark_seen();
+    if (const auto origin = srf_engine::net::message_origin(); origin.remote()) {
+      auto& table = is_static ? origins_[origin.name].tf_static : origins_[origin.name].tf;
+      for (const auto& stamped : message.transforms) table[stamped.child_frame_id] = stamped;
+    }
+  }
   if (!from_focus()) {
     return;
+  }
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (muted_.count(is_static ? srf_tf::TF_STATIC_TOPIC_NAME : srf_tf::TF_TOPIC_NAME) != 0) {
+      return;
+    }
   }
   for (const auto& stamped : message.transforms) {
     try {
@@ -480,22 +569,133 @@ void VizModel::store_tf(const srf_engine::msgs::TFMessage& message, bool is_stat
 }
 
 void VizModel::set_focus_robot(const std::string& name) {
+  std::vector<std::pair<srf_engine::msgs::TransformStamped, bool>> restored;
   {
     std::lock_guard<std::mutex> lock(mutex_);
+    if (!name.empty()) targets_.insert(name);  // ★ 은 늘 대상 안
     if (focus_ == name) {
       return;
     }
     focus_ = name;
-    // 앞 로봇의 값을 지운다 (latched 지도 등은 그 로봇이 다시 낼 때까지 비어 있다)
-    // shortcut: 새로 보는 로봇의 latched 값을 다시 받지는 않는다 — 다음 발행 (지도는 몇 초마다) 을 기다린다
-    scan_.reset(), imu_.reset(), odom_.reset(), filtered_.reset(), map_.reset(), global_costmap_.reset();
-    local_costmap_.reset(), global_costmap_voxels_.reset(), local_costmap_voxels_.reset(), plan_.reset();
-    local_plan_.reset(), robot_description_.reset();
+    const auto found = origins_.find(name);
+    if (name.empty()) {
+      reset_robot_values();
+    } else {  // 그 로봇이 낸 마지막 값으로 되살린다 (아직 아무것도 안 냈으면 빈다)
+      for (const auto& restore : restorers_) restore(found == origins_.end() ? nullptr : &found->second);
+      if (found != origins_.end()) {
+        for (const auto& [child, stamped] : found->second.tf_static) restored.push_back({stamped, true});
+        for (const auto& [child, stamped] : found->second.tf) restored.push_back({stamped, false});
+      }
+    }
   }
   buffer_.clear();
+  for (const auto& [stamped, is_static] : restored) {
+    try {
+      buffer_.set_transform(stamped, is_static);
+    } catch (const std::exception&) {  // 잘못된 변환 하나는 건너뛴다
+    }
+  }
   // shortcut: thread_local 대상을 화면 스레드에 걸어 둔다 — 화면 스레드에서 내는 발행 · 서비스 호출이 모두 이 로봇에게 간다
   srf_engine::net::detail::publish_target() =
       name.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(name);
+}
+
+void VizModel::reset_robot_values() {
+  scan_.reset(), imu_.reset(), odom_.reset(), filtered_.reset(), map_.reset(), global_costmap_.reset();
+  local_costmap_.reset(), global_costmap_voxels_.reset(), local_costmap_voxels_.reset(), plan_.reset();
+  local_plan_.reset(), robot_description_.reset();
+}
+
+void VizModel::clear_robot_data() {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    reset_robot_values();
+    origins_.clear();
+  }
+  buffer_.clear();
+}
+
+namespace {
+// 한 로봇의 변환들로 root → frame 을 잇는다 (부모를 따라 올라간다). 못 이으면 nullopt
+std::optional<srf_engine::msgs::Transform> chain(const std::map<std::string, srf_engine::msgs::TransformStamped>& tf,
+                                                 const std::map<std::string, srf_engine::msgs::TransformStamped>& tf_static,
+                                                 const std::string& root, std::string frame) {
+  srf_engine::msgs::Transform total;
+  total.rotation.w = 1.0;
+  for (int depth = 0; depth < 32 && frame != root; ++depth) {
+    auto found = tf.find(frame);
+    if (found == tf.end()) {
+      found = tf_static.find(frame);
+      if (found == tf_static.end()) return std::nullopt;
+    }
+    total = srf_engine::math::compose(found->second.transform, total);
+    frame = found->second.header.frame_id;
+  }
+  if (frame != root) return std::nullopt;
+  return total;
+}
+}  // namespace
+
+std::vector<VizModel::RobotSnapshot> VizModel::robot_snapshots() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  std::vector<RobotSnapshot> snapshots;
+  for (const auto& [name, data] : origins_) {
+    if (!targets_.empty() && targets_.count(name) == 0) continue;  // 헤더에서 고른 대상만 그린다
+    RobotSnapshot snapshot;
+    snapshot.name = name;
+    const auto latest = [&data = data](const std::string& topic) {
+      const auto found = data.latest.find(topic);
+      return found == data.latest.end() ? nullptr : found->second;
+    };
+    snapshot.scan = std::static_pointer_cast<const srf_engine::msgs::LaserScan>(latest("scan"));
+    snapshot.plan = std::static_pointer_cast<const srf_engine::msgs::Path>(latest("plan"));
+    snapshot.local_plan = std::static_pointer_cast<const srf_engine::msgs::Path>(latest("local_plan"));
+    for (const char* root : {"map", "odom"}) {  // SLAM 이 없으면 odom 기준 (pose_in_fixed 와 같다)
+      for (const char* base : {"base_footprint", "base_link"}) {
+        if (!snapshot.base) snapshot.base = chain(data.tf, data.tf_static, root, base);
+      }
+      if (snapshot.base) {
+        if (snapshot.scan) snapshot.scan_frame = chain(data.tf, data.tf_static, root, snapshot.scan->header.frame_id);
+        break;
+      }
+    }
+    snapshots.push_back(std::move(snapshot));
+  }
+  return snapshots;
+}
+
+void VizModel::mark_seen() {
+  if (const auto from = srf_engine::net::message_origin(); from.remote()) {
+    seen_[from.name] = monotonic_now();
+    char id[17];
+    std::snprintf(id, sizeof(id), "%016llx", static_cast<unsigned long long>(from.id));
+    ids_[from.name] = id;
+  }
+}
+
+std::string VizModel::app_label(const std::string& name) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto found = ids_.find(name);
+  return srf_viz::core::app_label(name, found == ids_.end() ? std::string() : found->second);
+}
+
+std::vector<VizModel::RobotRow> VizModel::robot_rows() const {
+  const auto connected = robots();
+  const double now = monotonic_now();
+  std::lock_guard<std::mutex> lock(mutex_);
+  std::set<std::string> names(connected.begin(), connected.end());
+  if (!focus_.empty()) names.insert(focus_);
+  for (const auto& [name, at] : seen_) {
+    (void)at;
+    names.insert(name);
+  }
+  std::vector<RobotRow> rows;
+  for (const auto& name : names) {
+    const auto seen = seen_.find(name);
+    rows.push_back(RobotRow{name, seen != seen_.end() && now - seen->second < 5.0,
+                            std::binary_search(connected.begin(), connected.end(), name)});
+  }
+  return rows;
 }
 
 std::string VizModel::focus_robot() const {
@@ -506,8 +706,9 @@ std::string VizModel::focus_robot() const {
 std::vector<std::string> VizModel::robots() const {
   std::vector<std::string> names;
   if (const auto* network = context_.peer_network(); network != nullptr) {
+    std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& peer : network->peers()) {
-      if (!peer.name.empty()) names.push_back(peer.name);
+      if (!peer.name.empty()) names.push_back(peer.name);  // 붙은 App 모두 (구분 없음)
     }
   }
   std::sort(names.begin(), names.end());
@@ -515,9 +716,110 @@ std::vector<std::string> VizModel::robots() const {
   return names;
 }
 
-void VizModel::set_teleop_targets(std::vector<std::string> names) {
+std::vector<std::string> VizModel::targets() const {
   std::lock_guard<std::mutex> lock(mutex_);
-  teleop_targets_ = std::move(names);
+  return {targets_.begin(), targets_.end()};
+}
+
+bool VizModel::targeted(const std::string& name) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return targets_.count(name) != 0;
+}
+
+void VizModel::set_targeted(const std::string& name, bool on) {
+  std::string next_focus;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (on) {
+      targets_.insert(name);
+      if (!focus_.empty()) return;
+      next_focus = name;
+    } else {
+      if (targets_.count(name) == 0 || targets_.size() == 1) return;  // 마지막 대상은 남긴다
+      targets_.erase(name);
+      if (focus_ != name) return;
+      next_focus = *targets_.begin();
+    }
+  }
+  if (!on) {  // 빠지는 로봇은 세운다
+    node_.publish("cmd_vel_teleop", srf_engine::msgs::Twist{}, srf_engine::QOS_COMMAND, srf_engine::net::app_named(name));
+  }
+  set_focus_robot(next_focus);
+}
+
+void VizModel::select_all_targets() {
+  for (const auto& row : robot_rows()) set_targeted(row.name, true);
+}
+
+void VizModel::select_no_targets() {
+  for (const auto& name : targets()) {
+    if (name != focus_robot()) set_targeted(name, false);
+  }
+}
+
+void VizModel::prefer_targets(std::vector<std::string> names, const std::string& reference) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  wanted_ = {names.begin(), names.end()};
+  wanted_focus_ = reference;
+  if (!reference.empty()) wanted_.insert(reference);
+}
+
+bool VizModel::ensure_targets() {
+  const auto rows = robot_rows();
+  if (rows.empty()) return false;
+  std::string want_focus;
+  bool changed = false;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& row : rows) {
+      if (!applied_.insert(row.name).second) continue;  // 붙을 때 한 번
+      if (wanted_.count(row.name) != 0) changed |= targets_.insert(row.name).second;
+      if (row.name == wanted_focus_) want_focus = row.name;
+    }
+    if (targets_.empty()) {
+      targets_.insert(rows.front().name);
+      changed = true;
+    }
+    if (want_focus.empty() && (focus_.empty() || targets_.count(focus_) == 0)) want_focus = *targets_.begin();
+  }
+  if (!want_focus.empty() && want_focus != focus_robot()) {
+    set_focus_robot(want_focus);
+    changed = true;
+  }
+  return changed;
+}
+
+void VizModel::set_robot_rtt(const std::string& name, double ms) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  rtt_[name] = ms;
+}
+
+double VizModel::robot_rtt(const std::string& name) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto found = rtt_.find(name);
+  return found == rtt_.end() ? -1.0 : found->second;
+}
+
+double VizModel::robot_age(const std::string& name) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto found = seen_.find(name);
+  return found == seen_.end() ? -1.0 : monotonic_now() - found->second;
+}
+
+std::vector<srf_engine::net::AppFilter> VizModel::target_filters() const {
+  std::vector<srf_engine::net::AppFilter> out;
+  for (const auto& name : targets()) out.push_back(srf_engine::net::app_named(name));
+  if (out.empty()) out.emplace_back();
+  return out;
+}
+
+std::string VizModel::targets_text() const {
+  const auto list = targets();
+  const auto reference = focus_robot();
+  if (reference.empty()) return "";
+  std::string out = "★ " + app_label(reference);
+  if (list.size() > 1) out += " +" + std::to_string(list.size() - 1);
+  return out;
 }
 
 }  // namespace srf_viz::qt

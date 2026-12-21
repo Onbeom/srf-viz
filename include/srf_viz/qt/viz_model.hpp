@@ -2,16 +2,19 @@
 
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
 #include "srf_engine/action.hpp"
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
+#include "srf_engine/net/origin.hpp"
 #include "srf_engine/node.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_tf/buffer.hpp"
@@ -29,6 +32,9 @@ class VizModel {
     std::uint64_t count = 0;
     double hz = 0.0;
     bool recent = false;
+    bool subscribed = true;  // 이 viz 가 받는 중 (끄면 받은 것을 버린다 — 웹 Topics 체크박스)
+    bool core = true;        // 코어가 늘 받는 토픽 (아니면 붙은 App 이 알린 토픽 — 켜면 주기만 센다)
+    bool latched = false;
   };
 
   explicit VizModel(srf_engine::Context& context);
@@ -42,14 +48,55 @@ class VizModel {
 
   void set_fixed_frame(std::string frame);
 
-  // 로봇 여럿 (각 App 이 이 viz 에 붙은 것): 보는 로봇만 지도 · 3D · TF 를 받고, 화면 스레드에서 보내는 것
-  // (initialpose · 목표 · 서비스 호출) 도 그 로봇에게 간다. "" = 모두 (로봇 하나일 때). 화면 스레드에서 부른다
+  // 로봇 여럿 (각 App 이 이 viz 에 붙은 것): 기준 ★ 로봇만 지도 · 3D · TF 를 받고, 화면 스레드에서 보내는 것
+  // (initialpose · 목표 · 서비스 호출) 도 그 로봇에게 간다. "" = 모두 (로봇이 없을 때). 화면 스레드에서 부른다.
+  //   기준을 바꾸면 대상에도 넣는다 (core::Robots 와 같은 규칙)
   void set_focus_robot(const std::string& name);
+  // 대상 (명령을 같이 받는 로봇들 — 헤더 대상 고르기 하나) — core::Robots 와 같은 규칙: 로봇이 있으면 1 대 이상 · 기준은 대상 안.
+  //   텔레옵 (publish_cmd_vel) · 정지 · 내비 취소 · SLAM 시작/정지 · 지도 load/unload · 충돌 토글은 target_filters() 로 대상 모두에게.
+  //   화면 스레드에서 부른다
+  [[nodiscard]] std::vector<std::string> targets() const;
+  [[nodiscard]] bool targeted(const std::string& name) const;
+  void set_targeted(const std::string& name, bool on);  // 마지막 대상은 못 뺀다 · 기준을 빼면 남은 첫 대상이 기준
+  void select_all_targets();
+  void select_no_targets();  // 기준만 남긴다
+  // 저장한 고름 (QSettings — 이름). 그 이름의 로봇이 붙으면 대상 · 기준이 된다
+  void prefer_targets(std::vector<std::string> names, const std::string& reference);
+  // 붙은 로봇이 바뀐 뒤 (창의 1 초 타이머): 첫 로봇 = 대상 + 기준 · 저장한 고름 적용 · 바뀌었으면 true
+  bool ensure_targets();
+  // 대상 모두에게 보낼 필터 (대상이 없으면 {모두} 하나) — PublishTargetScope 로 하나씩 걸고 부른다
+  [[nodiscard]] std::vector<srf_engine::net::AppFilter> target_filters() const;
+  // "★ pak(00f7d6) +1" (로봇이 없으면 "")
+  [[nodiscard]] std::string targets_text() const;
+  // 헤더 대상 고르기의 rtt 칸 (Apps 플러그인이 srf/apps 링크에서 넣는다 · 음수 = 모름)
+  void set_robot_rtt(const std::string& name, double ms);
+  [[nodiscard]] double robot_rtt(const std::string& name) const;
+  // 마지막으로 받은 뒤 초 (받은 적 없으면 음수)
+  [[nodiscard]] double robot_age(const std::string& name) const;
   [[nodiscard]] std::string focus_robot() const;
   // 지금 붙어 있는 App 이름 (이름순, 같은 이름은 하나)
   [[nodiscard]] std::vector<std::string> robots() const;
-  // 텔레옵을 받을 로봇. 비면 보는 로봇 (없으면 모두)
-  void set_teleop_targets(std::vector<std::string> names);
+  // 붙은 App 들 (구분 없음 — 대상 고르기 · Apps 탭): 붙은 App · 대상, online = 5 초 안에 무엇이든 받았다 (tf · diagnostics · rosout)
+  struct RobotRow {
+    std::string name;
+    bool online = false;
+    bool connected = false;  // 지금 peer 로 붙어 있다
+  };
+  [[nodiscard]] std::vector<RobotRow> robot_rows() const;
+  // 보이는 꼴 "이름(id6)" (core::app_label — 보낸 App 의 id 를 메시지에서 안다. 모르면 이름만)
+  [[nodiscard]] std::string app_label(const std::string& name) const;
+  // 로봇 (보낸 App) 마다 마지막 값 — 여러 로봇을 한 화면에 겹쳐 그린다 (웹 robots Map · App 표). 보는 로봇도 들어 있다
+  struct RobotSnapshot {
+    std::string name;
+    std::optional<srf_engine::msgs::Transform> base;  // map (없으면 odom) → base_footprint (없으면 base_link)
+    std::optional<srf_engine::msgs::Transform> scan_frame;  // map (없으면 odom) → scan 프레임
+    std::shared_ptr<const srf_engine::msgs::LaserScan> scan;
+    std::shared_ptr<const srf_engine::msgs::Path> plan;
+    std::shared_ptr<const srf_engine::msgs::Path> local_plan;
+  };
+  [[nodiscard]] std::vector<RobotSnapshot> robot_snapshots() const;
+  // 로봇 연결이 끊겼을 때 (웹 clearRobotData): 지도 · 경로 · 센서 값 · TF 를 지운다 — 옛 화면이 살아 있는 것처럼 보이지 않게
+  void clear_robot_data();
   // 구독 콜백 안에서: 이 메시지를 보는 로봇이 보냈는가 (보는 로봇이 없으면 늘 true) — 장치 패널 (OpenCR · LDS · RealSense) 이 거른다
   [[nodiscard]] bool from_focus() const;
   [[nodiscard]] std::string fixed_frame() const { return fixed_frame_; }
@@ -84,13 +131,19 @@ class VizModel {
   [[nodiscard]] std::vector<srf_engine::msgs::Log> logs() const;
 
   [[nodiscard]] std::vector<TopicRow> topic_rows() const;
+  // 토픽 구독 켜기 · 끄기 (웹 Topics 체크박스 · topic/subscribe). 코어 토픽은 끄면 받은 것을 버리고 화면이 그 값을 더 안 바꾼다.
+  // 코어가 모르는 토픽 (붙은 App 이 알린 것) 은 켜면 타입 codec 으로 받아 주기 · 수만 센다. 화면 스레드에서 부른다
+  void set_topic_subscribed(const std::string& topic, bool on);
+  // 붙은 App 들이 알린 토픽 → 타입 이름. 2 초마다 다시 묻는다 (peer 가 없으면 빈 것). 화면 스레드에서 부른다
+  [[nodiscard]] std::map<std::string, std::string> remote_topics();
 
   // frame의 점을 fixed_frame에서 본 자세/변환. TF가 아직 없으면 nullopt.
   [[nodiscard]] std::optional<srf_engine::msgs::PoseStamped> pose_in_fixed(
       const std::string& frame, std::optional<double> stamp = std::nullopt) const;
   [[nodiscard]] std::optional<srf_engine::msgs::TransformStamped> transform_in_fixed(const std::string& frame) const;
 
-  void publish_cmd_vel(double linear, double angular);
+  // lateral (linear.y) · vertical (linear.z) 는 드론 텔레옵만 쓴다
+  void publish_cmd_vel(double linear, double angular, double lateral = 0.0, double vertical = 0.0);
 
   // RPC 편의 함수. 실패하면 error/message에 이유를 채운다.
   // 읽기 전용인가 (ROS 2 describe_parameters). 물어볼 수 없으면 false
@@ -109,23 +162,37 @@ class VizModel {
     std::uint64_t count = 0;
     double first = 0.0;
     double last = 0.0;
+    bool latched = false;
   };
+  void count_message(const std::string& topic);  // mutex_ 안에서
 
   template <class T>
   void subscribe_latest(const std::string& topic, std::shared_ptr<const T>& target, srf_engine::QoS qos) {
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      stats_[topic] = Stat{std::string(srf_engine::msgs::message_type_name<T>()), 0, 0.0, 0.0};
+      stats_[topic] = Stat{std::string(srf_engine::msgs::message_type_name<T>()), 0, 0.0, 0.0, qos.latched()};
     }
+    // 보는 로봇을 바꾸면 그 로봇이 낸 마지막 값으로 되살린다 (latched 지도 · 경로가 다음 발행까지 비지 않게)
+    restorers_.push_back([topic, &target](const OriginData* data) {
+      target = nullptr;
+      if (data == nullptr) return;
+      if (const auto found = data->latest.find(topic); found != data->latest.end()) {
+        target = std::static_pointer_cast<const T>(found->second);
+      }
+    });
     node_.subscribe<T>(
         topic,
         [this, topic, &target](const T& message) {
-          if (!from_focus()) {
-            return;
-          }
           auto value = std::make_shared<const T>(message);
+          const auto origin = srf_engine::net::message_origin();
+          const bool focused = from_focus();
           const double now = monotonic_now();
           std::lock_guard<std::mutex> lock(mutex_);
+          if (origin.remote()) {
+            origins_[origin.name].latest[topic] = value;
+          }          if (!focused || muted_.count(topic) != 0) {
+            return;
+          }
           target = std::move(value);
           auto& stat = stats_[topic];
           ++stat.count;
@@ -144,12 +211,27 @@ class VizModel {
   [[nodiscard]] static double monotonic_now();
 
   void store_tf(const srf_engine::msgs::TFMessage& message, bool is_static);
+  void mark_seen();
+  void reset_robot_values();  // mutex_ 안에서  // mutex_ 안에서: 보낸 App 이 방금 들렸다
+
+  struct OriginData {
+    std::map<std::string, std::shared_ptr<const void>> latest;  // 토픽 → 마지막 메시지
+    std::map<std::string, srf_engine::msgs::TransformStamped> tf;  // child → 마지막 변환
+    std::map<std::string, srf_engine::msgs::TransformStamped> tf_static;
+  };
+  std::map<std::string, OriginData> origins_;  // mutex_: 보낸 App 이름 → 그 로봇 값
+  std::vector<std::function<void(const OriginData*)>> restorers_;  // 생성자에서만 채운다, mutex_ 안에서 부른다
 
   srf_engine::Context& context_;
   srf_engine::Node node_;
   srf_tf::Buffer buffer_;
   std::string focus_;                     // mutex_
-  std::vector<std::string> teleop_targets_;  // mutex_
+  std::map<std::string, std::string> ids_;  // mutex_ · 보낸 App 이름 → 지금 id (16 hex)
+  std::set<std::string> targets_;            // mutex_ · 대상 (기준 포함)
+  std::set<std::string> wanted_;             // mutex_ · 저장한 고름 (prefer_targets)
+  std::string wanted_focus_;                 // mutex_
+  std::map<std::string, double> rtt_;        // mutex_
+  std::set<std::string> applied_;            // mutex_ · 저장한 고름을 이미 적용한 이름
   mutable std::mutex mutex_;
   std::map<std::string, Stat> stats_;
   std::shared_ptr<const srf_engine::msgs::LaserScan> scan_;
@@ -179,6 +261,11 @@ class VizModel {
   std::shared_ptr<const srf_engine::msgs::JointState> joint_states_;
   std::shared_ptr<const srf_engine::msgs::String> slam_status_;
   std::deque<srf_engine::msgs::Log> logs_;
+  std::map<std::string, double> seen_;  // mutex_: App 이름 → 마지막으로 받은 때
+  std::set<std::string> muted_;  // mutex_: 끈 코어 토픽
+  std::map<std::string, std::shared_ptr<srf_engine::detail::SubscriptionBase>> extra_subscriptions_;  // 켠 원격 토픽 (화면 스레드)
+  std::map<std::string, std::string> remote_topics_;
+  double remote_requested_ = -1e9;
   std::string fixed_frame_ = "map";
 };
 

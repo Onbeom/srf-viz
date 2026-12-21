@@ -5,6 +5,7 @@
 
 #include "srf_engine/context.hpp"
 #include "srf_engine/msgs.hpp"
+#include "srf_engine/net/net_peer.hpp"
 #include "srf_engine/net/net_protocol.hpp"
 #include "srf_engine/qos.hpp"
 #include "srf_engine/util/json.hpp"
@@ -28,6 +29,28 @@ void AppsWebPlugin::configure(VizWebHost& host) {
     auto json = srf_engine::Json::parse(reply.data);
     if (!json) throw std::runtime_error("apps/detail: 응답이 JSON 이 아니다");
     return *json;
+  });
+  // 로봇 찾기 (Apps 탭): 같은 네트워크에서 알림 (UDP 비콘) 을 보내는 SRF App — 이 viz 에 아직 안 붙은 로봇도 보인다.
+  //   port = 로봇이 붙어 오는 이 viz 의 자리 (--peer-port, 듣지 않으면 0) — 안내 글에 쓴다. seconds 0 = 찾지 않고 port 만
+  host.rpc().add("apps/discover", [&context](const srf_engine::Json& params, const WebRpc::Notify&) {
+    srf_engine::Json out = srf_engine::Json::object();
+    const auto* network = context.peer_network();
+    out["port"] = static_cast<double>(network != nullptr ? network->port() : 0);
+    out["self"] = context.name();
+    srf_engine::Json list = srf_engine::Json::array();
+    const double seconds = params["seconds"].as_double(1.5);
+    if (seconds > 0.0) {
+      for (const auto& found : srf_engine::net::discover(seconds < 5.0 ? seconds : 5.0)) {
+        srf_engine::Json entry = srf_engine::Json::object();
+        entry["name"] = found.name;
+        entry["host"] = found.host;
+        entry["port"] = static_cast<double>(found.port);
+        entry["auth"] = found.auth;
+        list.push(std::move(entry));
+      }
+    }
+    out["apps"] = std::move(list);
+    return out;
   });
 }
 

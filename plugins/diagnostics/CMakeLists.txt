@@ -1,5 +1,5 @@
-# 진단 패널 (Qt · 터미널 · 웹). 각 화면의 소스를 srf-viz 코어 플러그인 묶음에 넣는다
-# (srf_viz::qt_plugins · srf_viz::tui_plugins · srf_viz::web), 그래서 register_core_*_plugins 의 "diagnostics" 로 켠다.
+# 진단 패널 (Qt · 웹). 각 화면의 소스를 srf-viz 코어 플러그인 묶음에 넣는다
+# (srf_viz::qt_plugins · srf_viz::web), 그래서 register_core_*_plugins 의 "diagnostics" 로 켠다.
 # Qt · 터미널 패널이 같이 쓰는 모델: srf_viz::diagnostics (diagnostics_view.hpp)
 add_library(srf_viz_diagnostics STATIC diagnostics_view.cpp diagnostics_view.hpp)
 add_library(srf_viz::diagnostics ALIAS srf_viz_diagnostics)
@@ -16,10 +16,6 @@ if(TARGET srf_viz_qt_plugins)
   target_link_libraries(srf_viz_qt_plugins PUBLIC srf_viz::diagnostics)
 endif()
 
-if(TARGET srf_viz_tui_plugins)
-  target_sources(srf_viz_tui_plugins PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tui/diagnostics_tui_plugin.cpp)
-  target_link_libraries(srf_viz_tui_plugins PUBLIC srf_viz::diagnostics)
-endif()
 
 if(TARGET srf_viz_web_core)
   target_sources(srf_viz_web_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/web/diagnostics_web_plugin.cpp)

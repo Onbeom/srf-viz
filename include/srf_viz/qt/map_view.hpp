@@ -7,6 +7,7 @@
 #include <QPointF>
 #include <QWidget>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <tuple>
@@ -15,7 +16,7 @@
 
 #include "srf_viz/qt/viz_model.hpp"
 
-class QPushButton;
+class QPainter;
 
 namespace srf_viz::qt {
 
@@ -38,6 +39,13 @@ class MapView2D final : public QWidget {
   void set_show_local_costmap(bool show);
   [[nodiscard]] std::string tool() const { return tool_; }
 
+  // 플러그인 그림 (웹 host.addOverlay 의 2D 쪽): 지도 · 로봇 위에 그린다. at(x, y) = map 좌표 → 화면 점, zoom = 1 m 의 화면 px
+  using Overlay = std::function<void(QPainter& painter, const std::function<QPointF(double, double)>& at, double zoom)>;
+  void add_overlay(Overlay overlay);
+  // 지도 한 점 찍기 (웹 마커 "지도 클릭으로 찍기"): 다음 왼쪽 클릭의 map 좌표를 한 번 넘긴다. Esc · 새 pick 이면 취소 (nullopt)
+  using Pick = std::function<void(std::optional<QPointF> map_point)>;
+  void pick_point(Pick pick);
+
  signals:
   void tool_changed(QString tool);
   void tool_pose(double x, double y, double yaw);
@@ -59,7 +67,6 @@ class MapView2D final : public QWidget {
   void rebuild_image();
   void draw_costmap(QPainter& painter, const std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& grid,
                     QImage& image, std::shared_ptr<const srf_engine::msgs::OccupancyGrid>& cache);
-  void place_fit_button();
   [[nodiscard]] QPointF to_screen(double x, double y) const;
   [[nodiscard]] QPointF to_map(const QPointF& screen) const;
   void draw_arrow(QPainter& painter, const QPointF& start, double angle, double length, const QColor& color) const;
@@ -84,6 +91,8 @@ class MapView2D final : public QWidget {
   bool tool_dragging_ = false;
   QPointF tool_start_map_;
   QPointF tool_current_map_;
+  QPointF cursor_map_;  // 정보 줄의 커서 좌표
+  bool has_cursor_ = false;
   std::vector<std::tuple<double, double, double>> waypoints_;
   std::optional<std::tuple<double, double, double>> goal_;
   QHash<int, int> key_codes_;
@@ -93,7 +102,9 @@ class MapView2D final : public QWidget {
   bool show_global_costmap_ = true;
   bool show_local_costmap_ = true;
   std::deque<std::pair<double, double>> trail_;
-  QPushButton* fit_button_ = nullptr;
+  std::string trail_robot_;  // 보는 로봇이 바뀌면 지나온 길을 새로 시작한다 (앞 로봇 길과 이어지지 않게)
+  std::vector<Overlay> overlays_;
+  Pick pick_;
 };
 
 }  // namespace srf_viz::qt

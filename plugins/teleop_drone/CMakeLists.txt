@@ -1,5 +1,5 @@
-# 드론 Teleop (웹 패널): 일반 teleop (plugins/teleop) 의 패널에 옆 · 위아래를 더한다 — 바퀴 로봇은 "teleop", 나는 로봇은 "teleop_drone" 을 고른다.
-# shortcut: 웹만 있다 (Qt · 터미널 뷰어에는 없다), 그 뷰어로 드론을 몰 일이 생기면 qt/ · tui/ 를 더한다.
+# 드론 Teleop (웹 패널): 일반 teleop 과 같은 패널 (옆 U/O · 위아래 I/K 는 이제 기본 teleop 에도 있다) 에 속도 한계만 1.0 m/s 로 올린다.
+# Qt · 터미널 뷰어는 기본 teleop 하나로 드론도 몬다 (바퀴 로봇은 twist 의 linear.y · z 를 무시한다).
 if(TARGET srf_viz_web_core)
   target_sources(srf_viz_web_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/web/teleop_drone_web_plugin.cpp)
   target_include_directories(srf_viz_web_core PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/web>)

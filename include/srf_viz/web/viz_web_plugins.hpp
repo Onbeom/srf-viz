@@ -1,6 +1,6 @@
 #pragma once
 
-// 웹 Viz 플러그인 API. viz/qt의 IVizPlugin/VizHost, viz_tui의 ITuiPlugin/TuiHost와 같은 모양이다:
+// 웹 Viz 플러그인 API. viz/qt의 IVizPlugin/VizHost와 같은 모양이다:
 // 플러그인은 C++ 클래스 하나 (configure()에서 토픽·RPC·www 폴더를 붙인다) + 브라우저가 import하는 JS 모듈 하나.
 #include <functional>
 #include <map>

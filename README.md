@@ -63,7 +63,7 @@ cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 ```
 
-You should see `100% tests passed, 0 tests failed out of 2` (`srf_viz_web_tests`: HTTP, WebSocket, JSON RPC; `srf_viz_tui_tests`: the terminal tabs).
+You should see `100% tests passed, 0 tests failed out of 2` (`srf_viz_web_tests`: HTTP, WebSocket, JSON RPC; `srf_viz_tui_tests`: the terminal screens).
 
 ### 6. Try it
 
@@ -108,7 +108,7 @@ git submodule add https://github.com/dooboostore-robotics/srf-viz.git libs/srf-v
 ```cmake
 add_subdirectory(libs/srf-engine)
 add_subdirectory(libs/srf-viz)
-target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz::qt_plugins (Qt) · srf_viz::tui + srf_viz::tui_plugins (terminal)
+target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz::qt_plugins (Qt) · srf_viz::tui + srf_viz::features_tui (terminal)
 ```
 
 `GIT_TAG main` follows the latest commit; pin a commit hash for reproducible builds.
@@ -162,7 +162,7 @@ Panels: [docs/qt-plugins.md](docs/qt-plugins.md).
 
 ![Web viewer, two robots on one floor map with a per-robot display table](docs/images/multi-robot-2d.png)
 
-3D points (map, 3D map surface, point clouds) are drawn with WebGL on the GPU, falling back to Canvas 2D. Pick the `teleop` panel for wheeled robots, `teleop_drone` for flying ones (web only: sideways `U`/`O`, up/down `I`/`K`).
+3D points (map, 3D map surface, point clouds) are drawn with WebGL on the GPU, falling back to Canvas 2D. The `teleop` panel drives both wheeled and flying robots (sideways `U`/`O`, up/down `I`/`K`; wheeled robots ignore them). The web-only `teleop_drone` just raises the speed limit to 1.0 m/s.
 
 A small C++ gateway (no Qt) serves the page and relays topics, commands and JSON RPC over WebSocket; every panel is a JS plugin (`www/plugins/*.js`) with a C++ side, `srf_viz::web::VizWebPlugin`, whose `configure()` adds the topics, RPCs and static folder the panel needs — the same shape as the Qt and terminal plugins. Details: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
 
@@ -171,10 +171,10 @@ The core page draws only the grid; the map layers are display plugins of the lib
 ## Terminal viewer (works over SSH)
 
 ```bash
-./build/tui/srf_viz_tui --robot 127.0.0.1:9000      # 1–9 tabs · arrows/mouse · q to quit
+./build/tui/srf_viz_tui --robot 127.0.0.1:9000      # ? keys · q to quit
 ```
 
-Every tab is a plugin: `topics` (topic list → rate, size and content of the selected topic), `teleop` (drive with w/a/s/d or the arrows; `t` picks the robot it drives), `log` (rosout, filter with d/i/w/e), `diagnostics` (overall state and every status; ↑↓ selects, the right side shows its values), `apps` (see [Apps panel](#apps-panel-qt--terminal--web)). All of them are on by default. It is drawn with [FTXUI](https://github.com/ArthurSonzogni/FTXUI); if FTXUI 6+ is not installed, it is fetched at build time. To write a plugin, see [docs/tui.md](docs/tui.md).
+Every feature is a plugin: `map`, `teleop` (`teleop_drone` on request), `topics`, `log`, `diagnostics`, `apps`; library features (navigation, SLAM, TF, odometry, markers, resources, devices) come from each library's `viz/tui`. `?` shows the keys of the current screen. It is drawn with [FTXUI](https://github.com/ArthurSonzogni/FTXUI); if FTXUI 6+ is not installed, it is fetched at build time. To write a plugin, see [docs/tui.md](docs/tui.md).
 
 
 ```text
@@ -201,11 +201,11 @@ Every tab is a plugin: `topics` (topic list → rate, size and content of the se
 
 ![Web viewer diagnostics panel: overall state and every node](docs/images/web-diagnostics.jpg)
 
-All three viewers have a `diagnostics` panel. It shows `diagnostics_toplevel_state` (the overall level) and the statuses from `diagnostics_agg`, grouped, when a [diagnostic_aggregator](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/diagnostic_aggregator.md) runs; without one it gathers `diagnostics` itself, latest per name, and marks a status STALE after 15 s without an update. Opening an entry shows its values; for a node (`node/<name>`) that is what it publishes, subscribes, serves and calls, its actions and its parameter values. Everything for it is in [plugins/diagnostics/](plugins/diagnostics): `qt/`, `tui/`, `web/` (the C++ plugin and `www/plugins/diagnostics.js`) and the model the Qt and terminal panels share, `srf_viz::DiagnosticsView` (`diagnostics_view.hpp`, target `srf_viz::diagnostics`). Its sources go into the core plugin libraries, so `register_web_plugins` · `register_qt_plugins` · `register_tui_plugins` with `diagnostics` turns it on.
+All three viewers have a `diagnostics` panel. It shows `diagnostics_toplevel_state` (the overall level) and the statuses from `diagnostics_agg`, grouped, when a [diagnostic_aggregator](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/diagnostic_aggregator.md) runs; without one it gathers `diagnostics` itself, latest per name, and marks a status STALE after 15 s without an update. Opening an entry shows its values; for a node (`node/<name>`) that is what it publishes, subscribes, serves and calls, its actions and its parameter values. Everything for it is in [plugins/diagnostics/](plugins/diagnostics): `qt/`, `web/` (the C++ plugin and `www/plugins/diagnostics.js`) and the model the Qt and terminal panels share, `srf_viz::DiagnosticsView` (`diagnostics_view.hpp`, target `srf_viz::diagnostics`). Its sources go into the core plugin libraries, so `register_web_plugins` · `register_qt_plugins` with `diagnostics` turns it on; the terminal screen is the `diagnostics` feature in [features/diagnostics](features/diagnostics).
 
 ### Apps panel (Qt · terminal · web)
 
-Every App that publishes `srf/apps` (each srf app introduces itself every 2 s) gets a card: name, id, port, where it connects, when it was last heard, round-trip time per connection, rate, queue, drops and a one-minute trend. An App that goes silent fades out and disappears. Select an App to see the topics it publishes and subscribes to and the services it serves; a `!` marks a topic that several Apps publish or a service with two owners (usually the same App started twice). The viz itself is listed as an App too. Everything for it is in [plugins/apps/](plugins/apps): `qt/`, `tui/`, `web/` (the C++ plugin and `www/plugins/apps.js`) and the model `srf_viz::apps` (`apps_view.hpp`, target `srf_viz::apps`). The panel is in the default plugin lists of the Qt viewer, the web viewer and the terminal viewer.
+Every App that publishes `srf/apps` (each srf app introduces itself every 2 s) gets a card: name, id, port, where it connects, when it was last heard, round-trip time per connection, rate, queue, drops and a one-minute trend. An App that goes silent fades out and disappears. Select an App to see the topics it publishes and subscribes to and the services it serves; a `!` marks a topic that several Apps publish or a service with two owners (usually the same App started twice). The viz itself is listed as an App too. Everything for it is in [plugins/apps/](plugins/apps) (`qt/`, `web/`) and [features/apps](features/apps) (terminal): (the C++ plugin and `www/plugins/apps.js`) and the model `srf_viz::apps` (`apps_view.hpp`, target `srf_viz::apps`). The panel is in the default plugin lists of the Qt viewer, the web viewer and the terminal viewer.
 
 ## Project plugins
 
@@ -215,7 +215,7 @@ A project keeps its own viewer app — its `main` plus its own plugins — in it
 |---|---|---|
 | Qt | `SRF_VIZ_PROJECT_DIR` | `srf_viz::qt`, `srf_viz::qt_plugins` |
 | Web | `SRF_VIZ_WEB_PROJECT_DIR` | `srf_viz::web` |
-| Terminal | `SRF_VIZ_TUI_PROJECT_DIR` | `srf_viz::tui`, `srf_viz::tui_plugins` |
+| Terminal | `SRF_VIZ_TUI_PROJECT_DIR` | `srf_viz::tui`, `srf_viz::features_tui` |
 
 ```bash
 cmake -S srf-viz -B build -DSRF_VIZ_WEB_PROJECT_DIR=/path/to/my-ws/viz/web
@@ -232,9 +232,9 @@ The Qt viewer draws URDF meshes given as `package://<package>/<path>`. It looks 
 ```
 include/srf_viz/qt/     Qt viewer public headers (srf_viz::qt, srf_viz::qt_plugins)
 include/srf_viz/web/    web viewer gateway headers (srf_viz::web)
-include/srf_viz/tui/    terminal viewer headers (srf_viz::tui, srf_viz::tui_plugins)
-src/qt/  src/web/  src/tui/      implementation and the stand-alone viewer executables (main.cpp); built-in panels/tabs in src/qt/plugins/, src/tui/plugins/
-plugins/<name>/                 plugins with a panel in every viewer: qt/, tui/, web/ (+ shared model); now plugins/teleop/, plugins/teleop_drone/ (web only), plugins/diagnostics/, plugins/apps/
+include/srf_viz/tui/    terminal viewer headers (srf_viz::tui; default features in features/ → srf_viz::features_tui)
+src/qt/  src/web/  src/tui/      implementation and the stand-alone viewer executables (main.cpp); built-in Qt panels in src/qt/plugins/; terminal features in features/<name>/tui
+plugins/<name>/                 Qt · web panels: qt/, web/ (+ shared model); now plugins/teleop/, plugins/teleop_drone/ (web only), plugins/diagnostics/, plugins/apps/
 www/                    web viewer page: index.html, app.js (host API), style.css, plugins/*.js, vendor/
 tests/                  unit tests
 docs/                   qt-plugins.md · web.md · tui.md · images/
@@ -246,7 +246,7 @@ docs/                   qt-plugins.md · web.md · tui.md · images/
 |---|---|
 | [Web viewer](docs/web.md) | Usage · screen · core plugins · WebSocket frames · JSON RPC · JS plugins and the host API · project gateways |
 | [Qt viewer plugins](docs/qt-plugins.md) | Core panels · plugin registry · writing a panel |
-| [Terminal viewer (TUI)](docs/tui.md) | Core tabs · writing a plugin · project apps |
+| [Terminal viewer (TUI)](docs/tui.md) | Default plugins · writing a plugin · project apps |
 
 ## License
 

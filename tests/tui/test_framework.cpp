@@ -1,0 +1,230 @@
+// TUI 프레임워크 시나리오: TuiDriver 로 키를 넣고 화면 글을 본다 (키를 보낸 뒤 화면만).
+#include <memory>
+#include <optional>
+
+#include "features/default_tui_plugins.hpp"
+#include "srf_engine/context.hpp"
+#include "srf_viz/core/map/layers.hpp"
+#include "srf_viz/core/map/tools.hpp"
+#include "srf_viz/tui/app.hpp"
+#include "srf_viz/tui/bars/state/text_state.hpp"
+#include "srf_viz/tui/menus/action_item.hpp"
+#include "srf_viz/tui/menus/go_menu.hpp"
+#include "srf_viz/tui/menus/info_item.hpp"
+#include "srf_viz/tui/testing/tui_driver.hpp"
+#include "srf_viz/tui/views/map_view.hpp"
+#include "support/check.hpp"
+
+using namespace srf_viz;
+using namespace srf_viz::tui;
+
+namespace {
+
+class CounterPage final : public Menu {
+ public:
+  explicit CounterPage(Ui& ui) : Menu("카운터"), ui_(ui) {
+    add<ActionItem>("1", [this] { return "하나 더 (" + std::to_string(count_) + ")"; }, [this] { ++count_; });
+    add<ActionItem>("2", "지우기 확인", [this] {
+      ui_.confirm({.title = "지우기", .body = {"지금 " + std::to_string(count_)}, .question = "지울까요?"}, [this](bool yes) {
+        if (yes) count_ = 0;
+      });
+    });
+    add<ActionItem>("3", "이름 바꾸기", [this] {
+      ui_.input({.title = "이름", .prompt = "이름", .initial = "기본", .validate = core::not_empty("이름")},
+                [this](std::optional<std::string> v) { if (v) name_ = *v; });
+    });
+    add<InfoItem>("쓸 수 없는 줄");
+  }
+  Lines center_lines() override { return {{"이름 " + name_}, {"count=" + std::to_string(count_)}}; }
+
+ private:
+  Ui& ui_;
+  int count_ = 0;
+  std::string name_ = "없음";
+};
+
+// 지도에서 일하는 화면: 큰 보기 없이 가운데 지도로
+class MapPage final : public Page {
+ public:
+  MapPage() : Page("지도") {}
+  bool focus_main_on_enter() const override { return true; }
+};
+
+struct Fixture {
+  srf_engine::Context context;
+  App app{context, {.title = "srf test"}};
+  TuiDriver drive{app, 110, 34};
+  Fixture() {
+    app.window().main_menu().add<GoMenu>("c", "카운터", app.window(), [this] { return std::make_unique<CounterPage>(app.ui()); });
+    app.window().main_menu().add<GoMenu>("g", "지도", app.window(), [this] { return std::make_unique<MapPage>(); });
+  }
+};
+
+}  // namespace
+
+TEST(tui_main_menu_lists_items_and_status) {
+  Fixture f;
+  CHECK(f.drive.shows("srf test"));
+  CHECK(f.drive.shows(" c 카운터"));  // 플러그인 항목 = 오른쪽 위 탭 (개요 메뉴에는 안 나온다)
+  CHECK(!f.drive.shows("c) 카운터"));
+  CHECK(f.drive.shows("요약"));
+  CHECK(f.drive.shows("로봇 없음 — 이 App 안의 토픽"));
+  CHECK(f.drive.shows("로컬"));  // 연결 칸 (peer 없음)
+  CHECK(f.drive.shows("? 도움말"));
+}
+
+TEST(tui_go_menu_pushes_and_esc_backs) {
+  Fixture f;
+  f.drive.press("c");  // 탭 글자 = 바로 그 탭
+  CHECK(f.drive.shows("메인 › 카운터"));
+  f.drive.press("enter").press("enter");
+  CHECK(f.drive.shows("count=2"));
+  CHECK(f.drive.shows("하나 더 (2)"));
+  f.drive.press("esc");
+  CHECK(f.app.window().depth() == 0);
+  CHECK(!f.drive.shows("메인 › 카운터"));
+}
+
+TEST(tui_confirm_dialog_swallows_global_keys) {
+  Fixture f;
+  f.drive.press("c").press("enter");  // count=1
+  f.drive.press("2").press("enter");
+  CHECK(f.drive.shows("지울까요?"));
+  f.drive.press("q");  // 창이 떠 있으면 q 는 끝내기가 아니다
+  CHECK(!f.app.window().quit_requested());
+  CHECK(f.drive.shows("지울까요?"));
+  f.drive.press("y");
+  CHECK(f.drive.shows("count=0"));
+  CHECK(!f.drive.shows("지울까요?"));
+}
+
+TEST(tui_input_dialog_validates_and_defaults) {
+  Fixture f;
+  f.drive.press("c").press("3").press("enter");
+  CHECK(f.drive.shows("빈칸 Enter = 기본"));
+  f.drive.press("enter");  // 빈칸 = 기본값
+  CHECK(f.drive.shows("이름 기본"));
+  f.drive.press("3").press("enter").type("로봇 가");
+  f.drive.press("backspace").press("enter");
+  CHECK(f.drive.shows("이름 로봇"));
+}
+
+TEST(tui_disabled_item_toasts) {
+  Fixture f;
+  f.drive.press("c").press("end").press("enter");
+  CHECK(f.drive.shows("지금은 쓸 수 없습니다"));
+}
+
+TEST(tui_help_and_quit) {
+  Fixture f;
+  f.drive.press("?");
+  CHECK(f.drive.shows("키 규약"));
+  f.drive.press("esc");
+  CHECK(!f.drive.shows("키 규약"));
+  f.drive.press("q");
+  CHECK(f.app.window().quit_requested());
+}
+
+TEST(tui_form_dialog_moves_fields_and_validates) {
+  Fixture f;
+  std::optional<core::FormValues> got;
+  f.app.ui().form({.title = "목표",
+                   .fields = {{.key = "x", .label = "x [m]", .kind = core::FormField::Kind::Number, .value = "1"},
+                              {.key = "mode", .label = "방식", .kind = core::FormField::Kind::Choice, .choices = {"한 점씩", "한 번에"}},
+                              {.key = "loop", .label = "반복", .kind = core::FormField::Kind::Toggle}}},
+                  [&](std::optional<core::FormValues> v) { got = v; });
+  CHECK(f.drive.shows("◀ 한 점씩 ▶"));
+  f.drive.press("ctrl+u").type("abc").press("enter");
+  CHECK(f.drive.shows("숫자가 아닙니다"));
+  f.drive.press("ctrl+u").type("2.5").press("tab").press("right").press("tab").press("space").press("enter");
+  CHECK(got && got->at("x") == "2.5" && got->at("mode") == "한 번에" && got->at("loop") == "1");
+}
+
+TEST(tui_busy_closes_with_handle) {
+  Fixture f;
+  {
+    BusyHandle busy = f.app.ui().busy("지도 저장");
+    busy.progress("1/2 보내는 중");
+    CHECK(f.drive.shows("지도 저장"));
+    CHECK(f.drive.shows("1/2 보내는 중"));
+  }
+  CHECK(!f.drive.shows("지도 저장"));
+}
+
+TEST(tui_map_page_focuses_center_and_tools_pick) {
+  Fixture f;
+  srf_engine::msgs::OccupancyGrid grid;
+  grid.info.width = 40;
+  grid.info.height = 20;
+  grid.info.resolution = 0.1;
+  grid.info.origin.orientation.w = 1.0;
+  grid.data.assign(800, 0);
+  for (int x = 0; x < 40; ++x) grid.data[static_cast<std::size_t>(10 * 40 + x)] = 100;  // 가로 벽
+  auto& slot = f.app.store().topic<srf_engine::msgs::OccupancyGrid>("map", srf_engine::QOS_LATCHED);
+  srf_engine::Node pub(f.context, "pub", {{"node_diagnostics_period", 0.0}});
+  pub.publish("map", grid, srf_engine::QOS_LATCHED);
+  for (int i = 0; i < 200 && !slot.latest(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  f.app.map().add_layer<core::GridLayer>("map", "지도", slot);
+
+  f.drive.press("g");
+  CHECK(f.app.window().focus() == Window::Focus::Main);
+  CHECK(f.drive.shows("┼"));          // 십자선
+  CHECK(f.drive.shows("▀") || f.drive.shows("▄") || f.drive.shows("█"));  // 벽 (1/4 블록)
+  std::optional<core::Pose2> picked;
+  f.app.map().set_tool(std::make_unique<core::PoseTool>("목표", core::palette::kGoal, [&](core::Pose2 p) { picked = p; }));
+  CHECK(f.drive.shows("목표"));
+  f.drive.press("[").press("enter");
+  CHECK(picked.has_value());
+  f.drive.press("esc");  // 보기 도구에서 Esc → 오른쪽 칸으로
+  CHECK(f.app.window().focus() == Window::Focus::Right);
+  f.drive.press("esc");  // 오른쪽에서 Esc → 뒤로
+  CHECK(f.app.window().depth() == 0);
+}
+
+TEST(tui_state_bar_focus_and_activate) {
+  Fixture f;
+  int opened = 0;
+  f.app.window().state_bar().add<TextState>(1, [] { return std::string("진단 OK(3)"); }, [] { return core::Tone::Good; }, [&] { ++opened; });
+  f.drive.press("tab");
+  CHECK(f.app.window().focus() == Window::Focus::States);
+  f.drive.press("enter");
+  CHECK(opened == 1);
+  f.drive.press("esc");
+  CHECK(f.app.window().focus() == Window::Focus::Right);
+}
+
+TEST(tui_tab_keys_are_unique_and_duplicates_are_reported) {
+  srf_engine::Context context;
+  App app(context, {.title = "t"});
+  PluginRegistry registry;
+  features::DefaultTuiPlugins::add_to(registry);
+  for (const auto& id : registry.ids()) app.install(registry.create(id));
+  CHECK(app.window().main_menu().duplicate_keys().empty());  // 기본 기능의 탭 글자는 겹치지 않는다 (지도 g · 진단 h)
+  TuiDriver drive(app, 160, 45);
+  CHECK(drive.shows("g 지도"));  // 오른쪽 탭 줄
+  CHECK(drive.shows("h 진단"));
+  app.window().main_menu().add<GoMenu>("g", "겹친 것", app.window(), [] { return nullptr; });
+  CHECK(app.window().main_menu().duplicate_keys() == std::vector<std::string>({"g"}));
+}
+
+TEST(tui_three_columns_collapse_and_narrow) {
+  Fixture f;
+  f.drive.press("c");
+  CHECK(f.drive.shows("m 개요"));  // 오른쪽 탭
+  CHECK(f.drive.shows("c 카운터"));
+  CHECK(f.drive.shows("▾ 카운터"));  // 오른쪽 패널 머리
+  CHECK(f.drive.shows("지도 2D"));  // 가운데 보기 탭
+  f.drive.press("space");  // 오른쪽 패널 접기
+  CHECK(f.drive.shows("▸ 카운터"));
+  CHECK(!f.drive.shows("하나 더"));
+  f.drive.press("enter");
+  CHECK(f.drive.shows("하나 더 (0)"));
+  f.drive.press("]");  // 오른쪽 칸 접기 → 가운데 (지도) 만
+  CHECK(!f.drive.shows("▾ 카운터") && f.app.window().focus() == Window::Focus::Main);
+  f.drive.press("]");
+  TuiDriver narrow(f.app, 60, 30);  // 아주 좁음: 포커스된 칸 하나만 (오른쪽이 가운데 위에 탭처럼)
+  CHECK(narrow.shows("지도 2D") && !narrow.shows("▾ 카운터"));
+  f.drive.press("tab");
+  CHECK(f.app.window().focus() == Window::Focus::Right);
+  CHECK(narrow.shows("▾ 카운터") && !narrow.shows("지도 2D"));
+}

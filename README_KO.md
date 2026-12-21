@@ -63,7 +63,7 @@ cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 ```
 
-`100% tests passed, 0 tests failed out of 2` 가 나와야 한다(`srf_viz_web_tests`: HTTP, WebSocket, JSON RPC, `srf_viz_tui_tests`: 터미널 탭).
+`100% tests passed, 0 tests failed out of 2` 가 나와야 한다(`srf_viz_web_tests`: HTTP, WebSocket, JSON RPC, `srf_viz_tui_tests`: 터미널 화면).
 
 ### 6. 실행해 보기
 
@@ -108,7 +108,7 @@ git submodule add https://github.com/dooboostore-robotics/srf-viz.git libs/srf-v
 ```cmake
 add_subdirectory(libs/srf-engine)
 add_subdirectory(libs/srf-viz)
-target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz::qt_plugins (Qt) · srf_viz::tui + srf_viz::tui_plugins (terminal)
+target_link_libraries(my_viewer PRIVATE srf_viz::web)   # srf_viz::qt + srf_viz::qt_plugins (Qt) · srf_viz::tui + srf_viz::features_tui (terminal)
 ```
 
 `GIT_TAG main` 은 최신 commit 을 따라간다. 빌드를 재현 가능하게 하려면 commit hash 로 고정한다.
@@ -162,7 +162,7 @@ costmap 표시를 켜면 `<global|local>_costmap/costmap_voxels`(`PointCloud2`)�
 
 ![웹 뷰어: 지도 하나 위의 두 로봇과 로봇별 표시 표](docs/images/multi-robot-2d.png)
 
-웹의 3D 점(지도, 3D 지도 표면, 포인트 클라우드)은 WebGL(GPU)로 그리고, WebGL 이 없으면 Canvas 2D 로 그린다. 바퀴 로봇은 `teleop`, 나는 로봇은 `teleop_drone`(웹에만 있음: 옆 `U`/`O`, 위아래 `I`/`K`) 패널을 고른다.
+웹의 3D 점(지도, 3D 지도 표면, 포인트 클라우드)은 WebGL(GPU)로 그리고, WebGL 이 없으면 Canvas 2D 로 그린다. `teleop` 패널 하나로 바퀴 로봇 · 드론을 다 몬다 (옆 `U`/`O`, 위아래 `I`/`K` — 바퀴 로봇은 무시). 웹의 `teleop_drone` 은 속도 한계만 1.0 m/s 로 올린다.
 
 작은 C++ gateway(Qt 없음)가 페이지를 서비스하고, topic·명령·JSON RPC 를 WebSocket 으로 중계한다. 모든 패널은 JS plugin(`www/plugins/*.js`)이고 C++ 쪽 짝인 `srf_viz::web::VizWebPlugin` 이 있다. 이 클래스의 `configure()` 가 패널에 필요한 topic, RPC, static 폴더를 추가한다 — Qt plugin, 터미널 plugin 과 같은 구조다. 자세한 내용: [docs/web.md](docs/web.md#the-c-side--vizwebplugin).
 
@@ -171,10 +171,10 @@ costmap 표시를 켜면 `<global|local>_costmap/costmap_voxels`(`PointCloud2`)�
 ## 터미널 뷰어 (SSH 로도 동작)
 
 ```bash
-./build/tui/srf_viz_tui --robot 127.0.0.1:9000      # 1–9 tabs · arrows/mouse · q to quit
+./build/tui/srf_viz_tui --robot 127.0.0.1:9000      # ? keys · q to quit
 ```
 
-모든 탭은 plugin 이다: `topics`(topic 목록 → 선택한 topic 의 rate, 크기, 내용), `teleop`(w/a/s/d 또는 방향키로 주행; `t` 로 몰 로봇을 고른다), `log`(rosout, d/i/w/e 로 필터), `diagnostics`(전체 상태와 모든 status; ↑↓ 로 고르면 오른쪽에 값), `apps`([Apps 패널](#apps-패널-qt--터미널--웹) 참고). 기본으로 모두 켜진다. [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 로 그린다. FTXUI 6 이상이 설치돼 있지 않으면 빌드할 때 받아 온다. plugin 을 만들려면 [docs/tui.md](docs/tui.md) 를 본다.
+모든 기능은 plugin 이다: `map`, `teleop` (`teleop_drone` 은 고를 때만), `topics`, `log`, `diagnostics`, `apps`. 라이브러리 기능 (주행 · SLAM · TF · odom · 마커 · 자원 · 장치) 은 각 라이브러리의 `viz/tui` 에서 온다. `?` 로 지금 화면의 키를 본다. [FTXUI](https://github.com/ArthurSonzogni/FTXUI) 로 그린다. FTXUI 6 이상이 설치돼 있지 않으면 빌드할 때 받아 온다. plugin 을 만들려면 [docs/tui.md](docs/tui.md) 를 본다.
 
 ```text
  srf  ● 연결됨 127.0.0.1:9000                                                                   1-9 탭 · q 종료
@@ -200,11 +200,11 @@ costmap 표시를 켜면 `<global|local>_costmap/costmap_voxels`(`PointCloud2`)�
 
 ![웹 뷰어 진단 패널: 전체 상태와 모든 node](docs/images/web-diagnostics.jpg)
 
-세 뷰어 모두 `diagnostics` 패널이 있다. `diagnostics_toplevel_state`(전체 수준)와 `diagnostics_agg` 의 status 를 묶어서 보여 준다 — [diagnostic_aggregator](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/diagnostic_aggregator.md) 가 돌 때. 없으면 `diagnostics` 를 직접 모아 이름별 최신 값을 쓰고, 15 초 동안 갱신이 없으면 STALE 로 표시한다. 항목을 열면 값이 나온다. node(`node/<name>`)면 무엇을 publish·subscribe·제공·호출하는지, action, parameter 값이다. 관련 코드는 모두 [plugins/diagnostics/](plugins/diagnostics) 에 있다: `qt/`, `tui/`, `web/`(C++ plugin 과 `www/plugins/diagnostics.js`), 그리고 Qt·터미널 패널이 함께 쓰는 모델 `srf_viz::DiagnosticsView`(`diagnostics_view.hpp`, target `srf_viz::diagnostics`). 소스가 코어 plugin 라이브러리에 들어가므로 `register_web_plugins` · `register_qt_plugins` · `register_tui_plugins` 에 `diagnostics` 를 넘기면 켜진다.
+세 뷰어 모두 `diagnostics` 패널이 있다. `diagnostics_toplevel_state`(전체 수준)와 `diagnostics_agg` 의 status 를 묶어서 보여 준다 — [diagnostic_aggregator](https://github.com/dooboostore-robotics/srf-engine/blob/main/docs/nodes/diagnostic_aggregator.md) 가 돌 때. 없으면 `diagnostics` 를 직접 모아 이름별 최신 값을 쓰고, 15 초 동안 갱신이 없으면 STALE 로 표시한다. 항목을 열면 값이 나온다. node(`node/<name>`)면 무엇을 publish·subscribe·제공·호출하는지, action, parameter 값이다. 관련 코드는 모두 [plugins/diagnostics/](plugins/diagnostics) 에 있다: `qt/`, `web/`(C++ plugin 과 `www/plugins/diagnostics.js`), 그리고 Qt·터미널 패널이 함께 쓰는 모델 `srf_viz::DiagnosticsView`(`diagnostics_view.hpp`, target `srf_viz::diagnostics`). 소스가 코어 plugin 라이브러리에 들어가므로 `register_web_plugins` · `register_qt_plugins` 에 `diagnostics` 를 넘기면 켜진다. 터미널 화면은 [features/diagnostics](features/diagnostics) 의 `diagnostics` 기능이다.
 
 ### Apps 패널 (Qt · 터미널 · 웹)
 
-`srf/apps` 를 내는 App 마다(srf app 은 2 초마다 자기 소개를 한다) 카드 하나가 생긴다: 이름, id, 포트, 붙는 곳, 마지막 수신, 연결마다 왕복 지연, rate, 큐, 버림, 1 분 추이. 안 들리는 App 은 흐려지다 사라진다. App 을 고르면 그 App 이 내는 topic · 구독 · 제공하는 service 가 보인다. 여러 App 이 같이 내는 topic 이나 주인이 둘인 service 에는 `!` 가 붙는다(같은 App 을 두 번 띄운 실수). viz 자신도 App 으로 나온다. 관련 코드는 모두 [plugins/apps/](plugins/apps) 에 있다: `qt/`, `tui/`, `web/`(C++ plugin 과 `www/plugins/apps.js`), 그리고 모델 `srf_viz::apps`(`apps_view.hpp`, target `srf_viz::apps`). 패널은 Qt 뷰어, 웹 뷰어, 터미널 뷰어의 기본 plugin 목록에 들어 있다.
+`srf/apps` 를 내는 App 마다(srf app 은 2 초마다 자기 소개를 한다) 카드 하나가 생긴다: 이름, id, 포트, 붙는 곳, 마지막 수신, 연결마다 왕복 지연, rate, 큐, 버림, 1 분 추이. 안 들리는 App 은 흐려지다 사라진다. App 을 고르면 그 App 이 내는 topic · 구독 · 제공하는 service 가 보인다. 여러 App 이 같이 내는 topic 이나 주인이 둘인 service 에는 `!` 가 붙는다(같은 App 을 두 번 띄운 실수). viz 자신도 App 으로 나온다. 관련 코드는 모두 [plugins/apps/](plugins/apps) (`qt/`, `web/`) 와 [features/apps](features/apps) (터미널) 에 있다:(C++ plugin 과 `www/plugins/apps.js`), 그리고 모델 `srf_viz::apps`(`apps_view.hpp`, target `srf_viz::apps`). 패널은 Qt 뷰어, 웹 뷰어, 터미널 뷰어의 기본 plugin 목록에 들어 있다.
 
 ## 프로젝트 플러그인
 
@@ -214,7 +214,7 @@ costmap 표시를 켜면 `<global|local>_costmap/costmap_voxels`(`PointCloud2`)�
 |---|---|---|
 | Qt | `SRF_VIZ_PROJECT_DIR` | `srf_viz::qt`, `srf_viz::qt_plugins` |
 | 웹 | `SRF_VIZ_WEB_PROJECT_DIR` | `srf_viz::web` |
-| 터미널 | `SRF_VIZ_TUI_PROJECT_DIR` | `srf_viz::tui`, `srf_viz::tui_plugins` |
+| 터미널 | `SRF_VIZ_TUI_PROJECT_DIR` | `srf_viz::tui`, `srf_viz::features_tui` |
 
 ```bash
 cmake -S srf-viz -B build -DSRF_VIZ_WEB_PROJECT_DIR=/path/to/my-ws/viz/web
@@ -231,9 +231,9 @@ Qt 뷰어는 `package://<package>/<path>` 로 주어진 URDF mesh 를 그린다.
 ```
 include/srf_viz/qt/     Qt viewer public headers (srf_viz::qt, srf_viz::qt_plugins)
 include/srf_viz/web/    web viewer gateway headers (srf_viz::web)
-include/srf_viz/tui/    terminal viewer headers (srf_viz::tui, srf_viz::tui_plugins)
-src/qt/  src/web/  src/tui/      implementation and the stand-alone viewer executables (main.cpp); built-in panels/tabs in src/qt/plugins/, src/tui/plugins/
-plugins/<name>/                 plugins with a panel in every viewer: qt/, tui/, web/ (+ shared model); now plugins/teleop/, plugins/teleop_drone/ (web only), plugins/diagnostics/, plugins/apps/
+include/srf_viz/tui/    terminal viewer headers (srf_viz::tui; default features in features/ → srf_viz::features_tui)
+src/qt/  src/web/  src/tui/      implementation and the stand-alone viewer executables (main.cpp); built-in Qt panels in src/qt/plugins/; terminal features in features/<name>/tui
+plugins/<name>/                 Qt · web panels: qt/, web/ (+ shared model); now plugins/teleop/, plugins/teleop_drone/ (web only), plugins/diagnostics/, plugins/apps/
 www/                    web viewer page: index.html, app.js (host API), style.css, plugins/*.js, vendor/
 tests/                  unit tests
 docs/                   qt-plugins.md · web.md · tui.md · images/
@@ -245,7 +245,7 @@ docs/                   qt-plugins.md · web.md · tui.md · images/
 |---|---|
 | [웹 뷰어](docs/web.md) | 사용법 · 화면 · core plugin · WebSocket frame · JSON RPC · JS plugin 과 host API · 프로젝트 gateway |
 | [Qt 뷰어 plugin](docs/qt-plugins.md) | core 패널 · plugin registry · 패널 만들기 |
-| [터미널 뷰어 (TUI)](docs/tui.md) | core 탭 · plugin 만들기 · 프로젝트 앱 |
+| [터미널 뷰어 (TUI)](docs/tui.md) | 기본 plugin · plugin 만들기 · 프로젝트 앱 |
 
 ## 라이선스
 

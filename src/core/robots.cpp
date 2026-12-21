@@ -1,0 +1,187 @@
+#include "srf_viz/core/robots.hpp"
+
+#include <algorithm>
+#include <cstdio>
+
+#include "srf_engine/net/net_peer.hpp"
+
+namespace srf_viz::core {
+
+Robots::Robots(srf_engine::Context& context, Dispatcher& dispatcher) : context_(context), dispatcher_(dispatcher) {}
+
+std::vector<std::string> Robots::names() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  std::vector<std::string> out;  // "" (이 App 안에서 낸 것) 은 seen 이 받지 않는다
+  for (const auto& [name, at] : seen_) out.push_back(name);
+  return out;
+}
+
+void Robots::seen(const std::string& name) {
+  if (name.empty()) return;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!seen_.insert_or_assign(name, std::chrono::steady_clock::now()).second) return;
+    // 새 App: 고른 적 있으면 (prefer) 대상 · 기준으로, 대상이 하나도 없으면 첫 App 이 대상 + 기준
+    if (wanted_.count(name) != 0 || targets_.empty()) targets_.insert(name);
+    if (targets_.count(name) != 0 && (focus_.empty() || name == wanted_focus_)) focus_ = name;
+  }
+  dispatcher_.post([this, guard = lifetime_.guard()] {
+    if (guard.alive()) changed.emit();
+  });
+}
+
+void Robots::identify(const std::string& name, const std::string& id) {
+  if (name.empty() || id.empty()) return;
+  std::lock_guard<std::mutex> lock(mutex_);
+  ids_[name] = id;
+}
+
+std::optional<double> Robots::last_seen_sec(const std::string& name, std::chrono::steady_clock::time_point now) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto found = seen_.find(name);
+  if (found == seen_.end()) return std::nullopt;
+  return std::chrono::duration<double>(now - found->second).count();
+}
+
+void Robots::refresh() {
+  std::set<std::string> now;
+  if (const auto* network = context_.peer_network(); network != nullptr) {
+    for (const auto& peer : network->peers()) {
+      if (peer.name.empty()) continue;
+      now.insert(peer.name);
+      char id[17];
+      std::snprintf(id, sizeof(id), "%016llx", static_cast<unsigned long long>(peer.id));
+      identify(peer.name, id);
+    }
+  }
+  if (now == peers_) return;
+  peers_ = std::move(now);
+  notify();
+}
+
+std::string Robots::focus() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return focus_;
+}
+
+std::string Robots::shown() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (!focus_.empty() || seen_.empty()) return focus_;
+  return seen_.begin()->first;
+}
+
+void Robots::set_focus(const std::string& name) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (focus_ == name && (name.empty() || targets_.count(name) != 0)) return;
+    focus_ = name;
+    if (!name.empty()) targets_.insert(name);
+  }
+  notify();
+}
+
+std::vector<std::string> Robots::targets() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return {targets_.begin(), targets_.end()};
+}
+
+bool Robots::targeted(const std::string& name) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return targets_.count(name) != 0;
+}
+
+void Robots::set_targeted(const std::string& name, bool on) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (on) {
+      if (!targets_.insert(name).second) return;
+      if (focus_.empty()) focus_ = name;
+    } else {
+      if (targets_.count(name) == 0 || targets_.size() == 1) return;  // 마지막 대상은 남긴다
+      targets_.erase(name);
+      if (focus_ == name) focus_ = *targets_.begin();
+    }
+  }
+  notify();
+}
+
+void Robots::select_all() {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto before = targets_.size();
+    for (const auto& [name, at] : seen_) targets_.insert(name);
+    if (focus_.empty() && !targets_.empty()) focus_ = *targets_.begin();
+    if (targets_.size() == before) return;
+  }
+  notify();
+}
+
+void Robots::select_none() {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (targets_.size() <= 1) return;
+    targets_.clear();
+    if (!focus_.empty()) targets_.insert(focus_);
+  }
+  notify();
+}
+
+void Robots::prefer(std::vector<std::string> targets, const std::string& reference) {
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    wanted_ = {targets.begin(), targets.end()};
+    wanted_focus_ = reference;
+    if (!reference.empty()) wanted_.insert(reference);
+    // 이미 붙은 로봇에도 바로 적용 (붙은 것이 하나도 안 맞으면 지금 고름을 둔다)
+    std::set<std::string> next;
+    for (const auto& name : wanted_) if (seen_.count(name) != 0) next.insert(name);
+    if (next.empty()) return;
+    targets_ = std::move(next);
+    if (targets_.count(reference) != 0) focus_ = reference;
+    else if (targets_.count(focus_) == 0) focus_ = *targets_.begin();
+  }
+  notify();
+}
+
+std::string Robots::label(const std::string& name) const {
+  if (name.empty()) return "이 App";
+  std::lock_guard<std::mutex> lock(mutex_);
+  const auto found = ids_.find(name);
+  return app_label(name, found == ids_.end() ? std::string() : found->second);
+}
+
+srf_engine::net::AppFilter Robots::target() const {
+  const std::string name = focus();
+  return name.empty() ? srf_engine::net::AppFilter{} : srf_engine::net::app_named(name);
+}
+
+std::vector<srf_engine::net::AppFilter> Robots::target_filters() const {
+  std::vector<srf_engine::net::AppFilter> out;
+  for (const auto& name : targets()) out.push_back(srf_engine::net::app_named(name));
+  if (out.empty()) out.emplace_back();
+  return out;
+}
+
+std::vector<Robots::Row> Robots::rows(std::chrono::steady_clock::time_point now) const {
+  std::vector<Row> out;
+  const std::string reference = focus();
+  for (const auto& name : names()) {
+    Row row{name, label(name), targeted(name), name == reference, false, last_seen_sec(name, now)};
+    row.live = connected(name) || (row.age_sec && *row.age_sec <= kLiveSec);
+    out.push_back(std::move(row));
+  }
+  return out;
+}
+
+std::string Robots::targets_text() const {
+  const auto list = targets();
+  const std::string reference = focus();
+  if (list.empty() && reference.empty()) return "";
+  std::string out = "★ " + label(reference);
+  if (list.size() > 1) out += " +" + std::to_string(list.size() - 1);
+  return out;
+}
+
+void Robots::notify() { changed.emit(); }
+
+}  // namespace srf_viz::core
