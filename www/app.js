@@ -1261,6 +1261,7 @@ function renderViewRobots() {
   for (const column of columns) {
     const globallyOff = column.keys.every((key) => !baseSettings[key]);
     allCheck(!globallyOff && list.every((robot) => column.keys.some((key) => robot.settings[key] !== false)), `모든 App 의 ${column.label} 켜기 · 끄기`, (on) => {
+      if (on && globallyOff) for (const key of column.keys) applyViewSetting(key, true);
       for (const robot of list) {
         for (const key of column.keys) robot.settings[key] = on;
         saveRobotDisplays(robot);
@@ -1268,7 +1269,7 @@ function renderViewRobots() {
       robotPanelsBuilt = '';
       renderRobotPanels();
       renderViewRobots();
-    }, globallyOff);
+    });
   }
   const body = table.createTBody();
   for (const robot of list) {
@@ -1303,9 +1304,10 @@ function renderViewRobots() {
       box.type = 'checkbox';
       const globallyOff = column.keys.every((key) => !baseSettings[key]);
       box.checked = column.keys.some((key) => robot.settings[key] !== false) && !globallyOff;
-      box.disabled = globallyOff;
-      box.title = globallyOff ? `왼쪽 Displays 에서 꺼져 있다 (${column.keys.join(', ')})` : `${robotLabel(robot.origin)} 의 ${column.label} (${column.keys.join(', ')})`;
+      box.classList.toggle('globally-off', globallyOff);  // 위 도구 줄에서 꺼져 있다 — 체크하면 그것도 켠다
+      box.title = globallyOff ? `위 도구 줄에서 꺼져 있다 (${column.keys.join(', ')}) — 체크하면 켠다` : `${robotLabel(robot.origin)} 의 ${column.label} (${column.keys.join(', ')})`;
       box.addEventListener('change', () => {
+        if (box.checked && globallyOff) for (const key of column.keys) applyViewSetting(key, true);
         for (const key of column.keys) robot.settings[key] = box.checked;
         saveRobotDisplays(robot);
         robotPanelsBuilt = '';  // 왼쪽 Robots 의 같은 토글도 다시
@@ -1431,6 +1433,15 @@ function setTargeted(origin, on) {
     sendTwist('cmd_vel_teleop', 0, 0, 0, 0, [origin]);  // 빠지는 로봇은 세운다
     if (originName(state.focus) === name) setFocusRobot(targetOrigins()[0]);
   }
+  targetsChanged();
+}
+// 그 로봇만 대상 + 기준 ★ (층에서 줄 몸체를 누를 때)
+function selectOnlyTarget(origin) {
+  setFocusRobot(origin);
+  const dropped = targetOrigins().filter((other) => other !== origin);
+  targetNames.clear();
+  targetNames.add(originName(origin));
+  if (dropped.length) sendTwist('cmd_vel_teleop', 0, 0, 0, 0, dropped);  // 빠지는 로봇은 세운다
   targetsChanged();
 }
 function selectAllTargets() { for (const robot of allApps()) targetNames.add(robot.name); targetsChanged(); }
@@ -1575,7 +1586,7 @@ function renderTargetMenu() {
       const age = document.createElement('span');
       age.className = 'target-age muted';
       row.append(check, star, dot, name, rtt, age);
-      row.addEventListener('click', (event) => { if (event.target === row || event.target === name) setTargeted(robot.origin, !targetNames.has(robot.name)); });
+      row.addEventListener('click', (event) => { if (event.target !== check && event.target !== star) selectOnlyTarget(robot.origin); });  // 몸체 = 그놈만 대상 + ★
       return row;
     }));
   }
@@ -1718,22 +1729,6 @@ function renderRobotPanels() {
           toast(`topic ${topicName}: ${error.message}`);
         });
       });
-      // 표시 — 이 App 의 이 토픽을 2D · 3D 에 그린다 (그 토픽을 그리는 표시들 — overlay.topics). 그리는 표시가 없는 토픽은 비워 둔다
-      const keys = [...(displayTopics.get(topicName) || [])];
-      const show = document.createElement('input');
-      show.type = 'checkbox';
-      show.className = 'show';
-      if (keys.length && known) {
-        show.checked = keys.every((key) => robot.settings[key] !== false);
-        show.title = `표시 — ${robotLabel(robot.origin)} 의 이 토픽을 그린다 (${keys.map((key) => displayList.find((item) => item.key === key)?.label || key).join(', ')})`;
-        show.addEventListener('click', (event) => event.stopPropagation());
-        show.addEventListener('change', () => {
-          for (const key of keys) robot.settings[key] = show.checked;
-          saveRobotDisplays(robot);
-        });
-      } else {
-        show.style.visibility = 'hidden';  // 줄 맞춤
-      }
       const nameNode = document.createElement('span');
       nameNode.className = 'name';
       nameNode.textContent = topicName;
@@ -1743,14 +1738,14 @@ function renderRobotPanels() {
       const meta = document.createElement('span');
       meta.className = 'meta';
       meta.textContent = (info.kind !== undefined ? topicMetaText(info) : '') + (onlySubscribed ? ' · 받기만 (내는 App 없음)' : '');
-      main.append(checkbox, show, nameNode, hz, meta);
+      main.append(checkbox, nameNode, hz, meta);
       if (known) main.addEventListener('click', () => openTopicModal(info));
       row.append(main);
       return row;
     });
     const legend = document.createElement('div');  // 머리줄: 토픽 줄과 같은 칸
     legend.className = 'robot-topic-legend';
-    for (const [text, title] of [['구독', '이 App 의 이 토픽을 받는다'], ['표시', '받은 것을 2D · 3D 에 그린다'], ['토픽', '이 App 이 내는 토픽'], ['Hz', '이 App 에서 받는 빠르기']]) {
+    for (const [text, title] of [['구독', '이 App 의 이 토픽을 받는다 (안 받으면 안 그린다)'], ['토픽', '이 App 이 내는 토픽'], ['Hz', '이 App 에서 받는 빠르기']]) {
       const cell = document.createElement('span');
       cell.textContent = text;
       cell.title = title;
